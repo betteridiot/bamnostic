@@ -39,6 +39,8 @@ _bgzf_magic = b"\x1f\x8b\x08\x04"  # First 4 bytes of BAM file
 _bgzf_header = b"\x1f\x8b\x08\x04\x00\x00\x00\x00\x00\xff\x06\x00\x42\x43\x02\x00"  # Ideal GZIP header
 _bgzf_eof = b"\x1f\x8b\x08\x04\x00\x00\x00\x00\x00\xff\x06\x00BC\x02\x00\x1b\x00\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00"  # 28 null byte signature at the end of a non-truncated BAM file
 _bytes_BC = b"BC"  # "Payload" or Subfield Identifiers 1 & 2 of GZIP header
+# Reserve room for worst-case DEFLATE expansion and the BGZF framing.
+_bgzf_max_uncompressed = 65280
 
 
 def _as_bytes(s):
@@ -537,8 +539,8 @@ class BgzfWriter(object):
                              0)
         compressed = c.compress(block) + c.flush()
         del c
-        assert len(compressed) < 65536, \
-            "TODO - Didn't compress enough, try less data in this block"
+        if len(compressed) + 26 > 65536:
+            raise ValueError("Compressed BGZF block exceeds 65536 bytes")
         crc = zlib.crc32(block)
         # Should cope with a mix of Python platforms...
         if crc < 0:
@@ -564,24 +566,23 @@ class BgzfWriter(object):
 
         # TODO - Check bytes vs unicode
         data = _as_bytes(data)
-        # block_size = 2**16 = 65536
         data_len = len(data)
-        if len(self._buffer) + data_len < 65536:
+        if len(self._buffer) + data_len < _bgzf_max_uncompressed:
             # print("Cached %r" % data)
             self._buffer += data
             return
         else:
             # print("Got %r, writing out some data..." % data)
             self._buffer += data
-            while len(self._buffer) >= 65536:
-                self._write_block(self._buffer[:65536])
-                self._buffer = self._buffer[65536:]
+            while len(self._buffer) >= _bgzf_max_uncompressed:
+                self._write_block(self._buffer[:_bgzf_max_uncompressed])
+                self._buffer = self._buffer[_bgzf_max_uncompressed:]
 
     def flush(self):
         """Flush data explicitly."""
-        while len(self._buffer) >= 65536:
-            self._write_block(self._buffer[:65535])
-            self._buffer = self._buffer[65535:]
+        while len(self._buffer) >= _bgzf_max_uncompressed:
+            self._write_block(self._buffer[:_bgzf_max_uncompressed])
+            self._buffer = self._buffer[_bgzf_max_uncompressed:]
         self._write_block(self._buffer)
         self._buffer = b""
         self._handle.flush()
