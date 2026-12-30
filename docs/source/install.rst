@@ -1,49 +1,39 @@
 Installation
 ------------
 
-There are 4 methods of installation available (choose one):
+bamnostic is pure Python with no dependencies beyond the standard library. Choose one of
+the following.
 
-Through the ``conda`` package manager (`Anaconda Cloud <https://anaconda.org/conda-forge/bamnostic>`__)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+From conda-forge
+~~~~~~~~~~~~~~~~
 
-.. code:: bash
+.. code-block:: bash
 
-    # first, add the conda-forge channel to your conda build
-    conda config --add channels conda-forge
+    conda install -c conda-forge bamnostic
 
-    # now bamnostic is available for install
-    conda install bamnostic
+From the Python Package Index (`PyPI <https://pypi.org/project/bamnostic/>`__)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Through the Python Package Index (`PyPI <https://pypi.org/>`__)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code:: bash
+.. code-block:: bash
 
     pip install bamnostic
 
-    # or, if you don't have superuser access
+    # without administrator rights
     pip install --user bamnostic
 
-Through pip+Github
-~~~~~~~~~~~~~~~~~~
+Straight from GitHub
+~~~~~~~~~~~~~~~~~~~~
 
-.. code:: bash
+.. code-block:: bash
 
-    # again, use --user if you don't have superuser access
-    pip install -e git+https://github.com/betteridiot/bamnostic.git
+    pip install git+https://github.com/betteridiot/bamnostic.git
 
-    # or, if you don't have superuser access
-    pip install --user -e git+https://github.com/betteridiot/bamnostic.git
+From a clone, for development
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Traditional GitHub clone
-~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code:: bash
+.. code-block:: bash
 
     git clone https://github.com/betteridiot/bamnostic.git
     cd bamnostic
     pip install -e .
-
-    # or, if you don't have superuser access
-    pip install --user -e .
-
+    pip install pytest      # to run the tests; see "Running the tests"

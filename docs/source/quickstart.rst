@@ -1,189 +1,172 @@
 Quickstart
 ----------
 
-Bamnostic is meant to be a reduced drop-in replacement for
-`pysam <https://github.com/pysam-developers/pysam>`__. As such it has
-much the same API as ``pysam`` with regard to BAM-related operations.
+bamnostic is meant to be a drop-in replacement for the SAM, BAM and CRAM parts of
+`pysam <https://github.com/pysam-developers/pysam>`__, so the API follows pysam's. The
+examples below use the files that come with bamnostic (see :doc:`example_data`).
 
-.. note:: the ``pileup()`` method is not supported at this time.
+.. note:: ``pileup()`` is not supported.
 
-Importing ``bamnostic``
-~~~~~~~~~~~~~~~~~~~~~~~
+Importing bamnostic
+~~~~~~~~~~~~~~~~~~~
 
-.. code:: python
+.. code-block:: pycon
 
-    import bamnostic as bs
+    >>> import bamnostic as bs
 
-Loading your BAM file
-~~~~~~~~~~~~~~~~~~~~~
-
-Bamnostic comes with an *example BAM* (and respective BAI) file just to
-play around with the output. Note, however, that the example BAM file
-does not contain many reference contigs. Therefore, random access is
-limited. This example file is made available through
-``bamnostic.example_bam``, which is a just a string path to the BAM file
-within the package.
-
-.. code:: python
-
-    >>> bam = bs.AlignmentFile(bs.example_bam, 'rb')
-
-Get the header
+Opening a file
 ~~~~~~~~~~~~~~
 
-**Note**: this will print out the SAM header. If the SAM header is not
-in the BAM file, it will print out the dictionary representation of the
-BAM header. It is a dictionary of refID keys with contig names and
-length tuple values.
+``bamnostic.example_bam`` is the path to a small BAM file installed with the package. It
+has two references and an index, so random access works.
 
-.. code:: python
+.. code-block:: pycon
+
+    >>> bam = bs.AlignmentFile(bs.example_bam, 'rb')
+    >>> bam.references, bam.lengths
+    (('chr1', 'chr2'), (1575, 1584))
+
+SAM and CRAM files open the same way: ``'r'`` detects the format, and ``'rc'`` opens CRAM.
+CRAM files need the reference they were written against.
+
+.. code-block:: pycon
+
+    >>> sam = bs.AlignmentFile(bs.example_sam_gz, 'r')
+    >>> cram = bs.AlignmentFile(bs.example_cram, 'rc', reference_filename=bs.example_fasta)
+
+The header
+~~~~~~~~~~
+
+The example BAM file's header only lists its references, so ``header`` gives a dictionary
+of reference ID to name and length. Files with a full SAM header give the parsed header.
+
+.. code-block:: pycon
 
     >>> bam.header
     {0: ('chr1', 1575), 1: ('chr2', 1584)}
 
-Data validation through ``head()``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Looking at the first reads with ``head()``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. code:: python
+``head()`` returns the first reads without moving the file position. Printed reads are
+valid SAM lines, with optional fields in alphabetical order.
 
-    >>>bam.head(n=2)
-    [EAS56_57:6:190:289:82  69  chr1    100 0   *   =   100 0   CTCAAGGTTGTTGCAAGGGGGTCTATGTGAACAAA <<<7<<<;<<<<<<<<8;;<7;4<;<;;;;;94<; MF:C:192,
-     EAS56_57:6:190:289:82  137 chr1    100 73  35M =   100 0   AGGGGTGCAGAGCCGAGTCACGGGGTTGCCAGCAC <<<<<<;<<<<<<<<<<;<<;<<<<;8<6;9;;2; MF:C:64 Aq:C:0  NM:C:0  UQ:C:0  H0:C:1  H1:C:0]
+.. code-block:: pycon
 
-Getting the next read
-~~~~~~~~~~~~~~~~~~~~~
+    >>> for read in bam.head(n=2):
+    ...     print(read)
+    EAS56_57:6:190:289:82	69	chr1	100	0	*	=	100	0	CTCAAGGTTGTTGCAAGGGGGTCTATGTGAACAAA	<<<7<<<;<<<<<<<<8;;<7;4<;<;;;;;94<;	MF:i:192
+    EAS56_57:6:190:289:82	137	chr1	100	73	35M	=	100	0	AGGGGTGCAGAGCCGAGTCACGGGGTTGCCAGCAC	<<<<<<;<<<<<<<<<<;<<;<<<<;8<6;9;;2;	Aq:i:0	H0:i:1	H1:i:0	MF:i:64	NM:i:0	UQ:i:0
 
-.. code:: python
+Reading reads one at a time
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-    >>> print(next(bam))
-    EAS56_57:6:190:289:82	69	chr1	100	0	*	=	100	0	CTCAAGGTTGTTGCAAGGGGGTCTATGTGAACAAA	<<<7<<<;<<<<<<<<8;;<7;4<;<;;;;;94<;	MF:C:192
+.. code-block:: pycon
+
+    >>> first_read = next(bam)
+    >>> print(first_read.read_name)
+    EAS56_57:6:190:289:82
+    >>> first_read.flag
+    69
+    >>> bs.utils.flag_decode(first_read.flag)
+    [(1, 'read paired'), (4, 'read unmapped'), (64, 'first in pair')]
 
 Exploring a read
 ~~~~~~~~~~~~~~~~
 
-.. code:: python
+This read has a 5-base insertion in its CIGAR string:
 
-    # Using a more complex read
-    >>> for complex_read in bam:
-    ...     if complex_read.read_name == 'EAS218_4:1:48:9:409':
-    ...         print(complex_read)
-    ...         break
-    EAS218_4:1:48:9:409	99	chr1	271	75	18M5I12M	=	464	228	GTTTAGTGCCTTTGTTCACATAGACCCCCTTGCAA	<<<<<<<<<<<<<:<<<<<<<<<<<<<<<<<<<<<	MF:C:130	Aq:C:75	NM:C:0	UQ:C:0	H0:C:0	H1:C:0
+.. code-block:: pycon
 
-There are, essentially, 3 contexts of a given read:
+    >>> complex_read = next(read for read in bs.AlignmentFile(bs.example_bam, 'rb')
+    ...                     if read.read_name == 'EAS218_4:1:48:9:409')
+    >>> print(complex_read)
+    EAS218_4:1:48:9:409	99	chr1	271	75	18M5I12M	=	464	228	GTTTAGTGCCTTTGTTCACATAGACCCCCTTGCAA	<<<<<<<<<<<<<:<<<<<<<<<<<<<<<<<<<<<	Aq:i:75	H0:i:0	H1:i:0	MF:i:130	NM:i:0	UQ:i:0
 
-#. (raw) The raw read
-#. (aligned) The sequence that aligns (including insertions but not clipping)
-#. (reference) The sequence that aligns to the reference only (excluding clipping and insertions)
+Printed reads use SAM's 1-based positions, but attributes are 0-based, as in Python and
+pysam. ``reference_start`` and ``reference_end`` give the aligned span on the reference;
+``query_alignment_start`` is a position in the read, after any soft clipping (this read has
+none).
 
-Let's explore an example of those different contexts.
+.. code-block:: pycon
 
-Read Name
-:::::::::
-
-.. code:: python
-
-    >>> print(complex_read.read_name)
-    EAS218_4:1:48:9:409
-
-0-based Start Position (raw, aligned, reference)
-::::::::::::::::::::::::::::::::::::::::::::::::
-
-If you look at the next code example, you will see that the start position is listed
-as 270, while when we printed out the read earlier, it showed as 271. This is because
-special care was taken to ensure all printed versions of the read followed traditional
-SAM format, which is 1-based. This means that the ``print()`` output of a read is always
-*guaranteed* to be a valid SAM entry.
-
-However, all direct access attributes will be treated as 0-based, so as to fit in line
-with common Python conventions.
-
-.. code:: python
-
-    >>> print(complex_read.pos, complex_read.query_alignment_start, complex_read.reference_start)
-    270 270 270
-
-CIGAR & QUAL Strings
-::::::::::::::::::::
-
-.. code:: python
-
+    >>> complex_read.pos, complex_read.reference_start, complex_read.reference_end
+    (270, 270, 300)
+    >>> complex_read.query_alignment_start
+    0
     >>> print(complex_read.cigarstring)
     18M5I12M
+    >>> complex_read.cigartuples
+    [(0, 18), (1, 5), (0, 12)]
 
-    # ASCII-encoded and offset quality scores
-    >>> print(complex_read.qual)
-    <<<<<<<<<<<<<:<<<<<<<<<<<<<<<<<<<<<
+Because of the insertion, the read is 5 bases longer than its span on the reference:
 
-    # Decoded and raw
-    >>> print(complex_read.query_qualities)
-    array('B', [27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 25, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27])
+.. code-block:: pycon
 
-Sequence Length (raw, aligned, reference)
-:::::::::::::::::::::::::::::::::::::::::
-
-Since the CIGAR string contains an insertion of 5 bases, the read's reference
-length should be 5 bases shorter than the query.
-
-.. code:: python
-
-    >>> print(complex_read.query_length, complex_read.query_alignment_length, complex_read.reference_length)
-    35 35 30
-
-Nucleotide Sequence
-:::::::::::::::::::
-
-.. code:: python
-
-    # nucleotide sequence (raw)
+    >>> complex_read.query_length, complex_read.query_alignment_length, complex_read.reference_length
+    (35, 35, 30)
     >>> print(complex_read.query_sequence)
     GTTTAGTGCCTTTGTTCACATAGACCCCCTTGCAA
-    
-    # nucleotide sequence (aligned)
-    >>> print(first_read.query_alignment_sequence)
-    GTTTAGTGCCTTTGTTCACATAGACCCCCTTGCAA
 
-    # the reference sequence cannot be generated because the read does not have 
-    # an MD tag associated with the CIGAR string
+Quality scores are available as the SAM text string and as Phred values:
 
-Read Flag and Decoded Flag
-::::::::::::::::::::::::::
+.. code-block:: pycon
 
-.. code:: python
+    >>> print(complex_read.qual)
+    <<<<<<<<<<<<<:<<<<<<<<<<<<<<<<<<<<<
+    >>> list(complex_read.query_qualities)[:15]
+    [27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 25, 27]
 
-    >>> print(first_read.flag)
-    69
-
-    # decoded FLAG
-    >>> bs.utils.flag_decode(first_read.flag)
-    [(1, 'read paired'), (4, 'read unmapped'), (64, 'first in pair')]
-
-Serial Access
+Random access
 ~~~~~~~~~~~~~
 
-.. code:: python
+With an index, ``fetch()`` returns the reads that overlap a region. Coordinates are
+0-based and half-open, as in pysam.
 
-    >>> bam = bs.AlignmentFile(bs.example_bam, 'rb')
-    >>> for i, read in enumerate(bam):
-    ...    if i >= 3:
-    ...        break
-    ...    print(read)
+.. code-block:: pycon
 
-    EAS56_57:6:190:289:82	137	chr1	100	73	35M	=	100	0	AGGGGTGCAGAGCCGAGTCACGGGGTTGCCAGCAC	<<<<<<;<<<<<<<<<<;<<;<<<<;8<6;9;;2;	MF:C:64	Aq:C:0	NM:C:0	UQ:C:0	H0:C:1	H1:C:0
-    EAS51_64:3:190:727:308	99	chr1	103	99	35M	=	263	195	GGTGCAGAGCCGAGTCACGGGGTTGCCAGCACAGG	<<<<<<<<<<<<<<<<<<<<<<<<<<<::<<<844	MF:C:18	Aq:C:73	NM:C:0	UQ:C:0	H0:C:1	H1:C:0
-    EAS112_34:7:141:80:875	99	chr1	110	99	35M	=	265	190	AGCCGAGTCACGGGGTTGCCAGCACAGGGGCTTAA	<<<<<<<<<<<<<<<<<<<<<<:<<8;<<8+7;-7	MF:C:18	Aq:C:69	NM:C:0	UQ:C:0	H0:C:1	H1:C:0
+    >>> for read in list(bam.fetch('chr2', 1, 100))[:3]:
+    ...     print('%s %d %s' % (read.read_name, read.pos, read.cigarstring))
+    B7_591:8:4:841:340 0 36M
+    EAS54_67:4:142:943:582 0 35M
+    EAS54_67:6:43:859:229 0 35M
 
-Random Access
+Region strings work too. They are 0-based by default, for compatibility with earlier
+versions of bamnostic; pass ``one_based=True`` to read them as samtools does.
+
+.. code-block:: pycon
+
+    >>> bam.count('chr2', 0, 100)
+    83
+    >>> bam.count('chr2:1-100', one_based=True)
+    83
+
+``count_coverage()`` counts the A, C, G and T bases at each position, and ``mapped`` and
+``unmapped`` give the totals from the index:
+
+.. code-block:: pycon
+
+    >>> coverage = bam.count_coverage('chr1', 100, 105)
+    >>> [list(bases) for bases in coverage]
+    [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [1, 1, 2, 2, 0], [0, 0, 0, 0, 2]]
+    >>> bam.mapped, bam.unmapped
+    (3235, 35)
+
+Writing files
 ~~~~~~~~~~~~~
 
-.. code:: python
+The write modes follow pysam as well: ``'wb'`` for BAM, ``'w'`` for SAM, ``'wc'`` for CRAM.
+``bamnostic.build_index()`` indexes the result.
 
-    >>> bam = bs.AlignmentFile(bs.example_bam, 'rb')
-    >>> for i, read in enumerate(bam.fetch('chr2', 1, 100)):
-    ...    if i >= 3:
-    ...        break
-    ...    print(read)
+.. code-block:: pycon
 
-    B7_591:8:4:841:340	73	chr2	1	99	36M	*	0	0	TTCAAATGAACTTCTGTAATTGAAAAATTCATTTAA	<<<<<<<<;<<<<<<<<;<<<<<;<;:<<<<<<<;;	MF:C:18	Aq:C:77	NM:C:0	UQ:C:0	H0:C:1	H1:C:0
-    EAS54_67:4:142:943:582	73	chr2	1	99	35M	*	0	0	TTCAAATGAACTTCTGTAATTGAAAAATTCATTTA	<<<<<<;<<<<<<:<<;<<<<;<<<;<<<:;<<<5	MF:C:18	Aq:C:41	NM:C:0	UQ:C:0	H0:C:1	H1:C:0
-    EAS54_67:6:43:859:229	153	chr2	1	66	35M	*	0	0	TTCAAATGAACTTCTGTAATTGAAAAATTCATTTA	+37<=<.;<<7.;77<5<<0<<<;<<<27<<<<<<	MF:C:32	Aq:C:0	NM:C:0	UQ:C:0	H0:C:1	H1:C:0
+    >>> import os, tempfile
+    >>> path = os.path.join(tempfile.mkdtemp(), 'subset.bam')
+    >>> out = bs.AlignmentFile(path, 'wb', copy_header=bs.example_bam)
+    >>> for read in bs.AlignmentFile(bs.example_bam, 'rb').fetch('chr2', 0, 100):
+    ...     out.write(read)
+    >>> out.close()
+    >>> print(os.path.basename(bs.build_index(path)))
+    subset.bam.bai
+    >>> bs.AlignmentFile(path, 'rb').count('chr2')
+    83
