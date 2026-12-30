@@ -4,7 +4,16 @@ All notable changes to bamnostic are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
-## [2.0.0] - unreleased
+## [2.0.1] - 2026-12-30
+
+### Fixed
+
+- A `BamWriter` (or `AlignmentFile(..., 'wb')`) opened without a header wrote no header
+  at all, leaving a file nothing could read (issue #42). It now writes an empty header,
+  and refuses a read whose reference is not in the header with a `ValueError` that says
+  how to pass one (`copy_header=` the input file, for example).
+
+## [2.0.0] - 2026-12-30
 
 bamnostic now reads and writes SAM, BAM and CRAM, builds their indexes, and gives the
 same answers as htslib (and so pysam and samtools) wherever it is checked. It still needs
@@ -75,10 +84,6 @@ only the Python standard library and runs on CPython 2.7 and 3.6 or later and on
 - `count_coverage`, `mate()`, and `head()` (which moved the file position).
 - `BamWriter`: header from `copy_header` or from text and reference lists, `x` mode on
   Python 2, file objects, `pathlib` paths, append mode, and exact block lengths.
-- A `BamWriter` (or `AlignmentFile(..., 'wb')`) opened without a header wrote no header
-  at all, leaving a file nothing could read (issue #42). It now writes an empty header,
-  and refuses a read whose reference is not in the header with a `ValueError` that says
-  how to pass one (`copy_header=` the input file, for example).
 - BGZF: blocks over the size limit, empty blocks in the middle of a file (reading
   stopped there without error), `readline()`, and clear errors for truncated blocks.
 - BAM files with a header but no reads, or uncompressed blocks, were rejected.
@@ -90,4 +95,5 @@ only the Python standard library and runs on CPython 2.7 and 3.6 or later and on
 
 - Classifiers for Python versions that are not supported or tested (3.0 to 3.5).
 
-[2.0.0]: https://github.com/betteridiot/bamnostic/compare/v1.3.0...HEAD
+[2.0.1]: https://github.com/betteridiot/bamnostic/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/betteridiot/bamnostic/compare/v1.3.0...v2.0.0
