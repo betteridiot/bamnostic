@@ -1,24 +1,21 @@
-.. bamnostic documentation master file, created by
-   sphinx-quickstart on Thu May 17 12:31:39 2018.
-   You can adapt this file completely to your liking, but it should at least
-   contain the root `toctree` directive.
+.. bamnostic documentation master file
 
 Welcome to bamnostic's documentation!
 =====================================
 
-This documentation site is a work in progress as I continue to hone my
-reStructuredText skills. All of the module documentation is here, but a more
-detailed "Getting Started" should be available soon.
-
-.. NOTE::
-    CRAM format is not supported at this time.
+bamnostic is a pure-Python, OS-agnostic toolkit for reading and writing SAM, BAM and CRAM
+files and their indexes. It needs only the Python standard library, runs on CPython 2.7
+and 3.6 or later and on PyPy, on Windows, macOS, Linux and mobile Python environments, and
+follows pysam's API so that it can stand in for pysam where pysam cannot be installed.
 
 .. toctree::
    :maxdepth: 3
    :caption: Contents:
-   
+
    Installation <install>
    Getting Started <quickstart>
+   Example data <example_data>
+   Running the tests <testing>
    Module documentation <bamnostic>
    Citation and Support <support>
 

@@ -1,5 +1,7 @@
 [build-system]
-requires = ["setuptools"]
+# wheel is listed for the older pip on Python 2.7, which needs it to build from source.
+requires = ["setuptools>=40.8.0", "wheel"]
+build-backend = "setuptools.build_meta"
 
 
 [project]
@@ -19,20 +21,23 @@ dynamic = [
 version = {attr = "bamnostic.__version__"}
 
 [tool.setuptools.package-data]
-bamnostic = [
-  "data/*",
-  "version"
-]
+bamnostic = ["version", "py.typed", "*.pyi"]
+"bamnostic.data" = ["*"]
 
 [tool.black]
 line-length = 79
+# bamnostic has always used single quotes; keep them.
+skip-string-normalization = true
 include = '\.pyi?$'
+# Black runs on Python 3, but its output must stay valid Python 2.7: the code uses no
+# Python-3-only syntax, so Black adds none (checked by compiling with Python 2.7).
 exclude = '''
 /(
     \.git
-  | \docs
+  | docs
   | build
   | dist
+  | mutants
 )/
 '''
 
@@ -41,12 +46,23 @@ addopts = "--doctest-modules -Wignore"
 doctest_optionflags = "NORMALIZE_WHITESPACE ALLOW_UNICODE ELLIPSIS ALLOW_BYTES"
 testpaths = ["tests", "bamnostic"]
 
-[tool.flake8]
-ignore = ["E203", "E266", "E501", "W503", "F403", "F401", "f405"]
-max-line-length = 79
-max-complexity = 18
-select = ["B", "C", "E", "F", "W", "T4", "B9"]
-exclude = ".git,__pycache__,docs/source/conf.py,old,build,dist"
+
+[tool.mypy]
+python_version = "3.8"
+warn_unused_ignores = true
+
+# Modules without type stubs yet. Remove each entry once its ``.pyi`` stub exists.
+[[tool.mypy.overrides]]
+module = ["bamnostic.bgzf", "bamnostic.core", "bamnostic.bam", "bamnostic.bai",
+          "bamnostic.csi", "bamnostic.utils"]
+ignore_errors = true
 
 [tool.pycodestyle]
 ignore = ["E501", "E402"]
+
+# Mutation testing (development only): `pip install mutmut pytest`, then `mutmut run` and
+# `mutmut results`. Work on a copy or keep `mutants/` out of commits (see .gitignore).
+[tool.mutmut]
+source_paths = ["bamnostic/crai.py", "bamnostic/records.py", "bamnostic/indexing.py", "bamnostic/fasta.py"]
+also_copy = ["tests", "docs", "README.md", "bamnostic"]
+pytest_add_cli_args_test_selection = ["tests", "-p", "no:cacheprovider", "-W", "ignore", "-q"]

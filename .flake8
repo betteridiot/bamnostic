@@ -1,0 +1,20 @@
+# flake8 does not read pyproject.toml, so its settings live here.
+[flake8]
+max-line-length = 120
+max-complexity = 18
+# E203/W503: conflict with Black's formatting
+extend-ignore = E203, W503
+# tests/data holds one-off generator scripts, kept as they were run
+exclude = .git,__pycache__,build,dist,docs,mutants,*.egg-info,tests/data
+per-file-ignores =
+    # the package's public API is re-exported here
+    bamnostic/__init__.py: F401
+    # the original modules use star imports from utils
+    bamnostic/bam.py: F403, F405, E721, E741
+    bamnostic/core.py: F403, F405, E721, E741
+    bamnostic/bgzf.py: F403, F405, E721, E741
+    bamnostic/bai.py: F403, F405, E721, E741, E402
+    bamnostic/csi.py: F403, F405, E721, E741, E402
+    # utils has no __all__: its imports reach the other modules through "import *"
+    # imports after Python 2/3 version checks
+    bamnostic/utils.py: F401, F403, F405, E721, E741, E402

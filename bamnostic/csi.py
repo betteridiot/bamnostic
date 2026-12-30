@@ -29,26 +29,21 @@ from __future__ import division
 import struct
 import os
 import sys
-import warnings
 import gzip
 
 _PY_VERSION = sys.version_info
 
 if _PY_VERSION[0] == 2:
-    from io import open
+    from io import open  # noqa: F401 (kept from the original Python 2 support)
 else:
     from functools import lru_cache
 
-import bamnostic
 from bamnostic import bai
 from bamnostic.utils import *
 
 
 def format_warnings(message, category, filename, lineno, file=None, line=None):
     return ' {}:{}: {}:{}'.format(filename, lineno, category.__name__, message)
-
-
-warnings.formatwarning = bai.format_warnings
 
 
 # Helper compiled structs
@@ -64,7 +59,10 @@ class CsiBin(object):
         self.loffset, self.chunks = args
 
     def __repr__(self):
-        return 'CsiBin(loffset={}, chunks={})'.format(self.loffset, self.chunks)
+        return 'CsiBin(loffset={}, chunks={})'.format(
+            self.loffset, self.chunks
+        )
+
 
 class RefCsi(object):
     __slots__ = ['bins', 'ref_id']
@@ -90,18 +88,19 @@ def reg2bin_csi(rbeg, rend, min_shift=14, depth=5):
         (int): distinct bin ID for largest superset bin of region
     """
 
-    assert 0 <= rbeg <= rend, 'Invalid region {}, {}'.format(rbeg, rend)
+    if not 0 <= rbeg <= rend:
+        raise ValueError('Invalid region {}, {}'.format(rbeg, rend))
     total = ((1 << depth * 3) - 1) // 7
     stop -= 1
     while depth > 0:
-        
+
         if start >> min_shift == stop >> min_shift:
             return total + (start >> min_shift)
-        
+
         min_shift += 3
         total -= 1 << (depth * 3)
         depth -= 1
-        
+
     return 0
 
 
@@ -116,21 +115,21 @@ def reg2bins_csi(rbeg, rend, min_shift=14, depth=5):
         (int): bin IDs for overlapping bins of region
 
     Raises:
-        AssertionError (Exception): if the range is malformed or invalid
+        ValueError: if the range is malformed or invalid
     """
     # Based off the algorithm presented in:
     # http://samtools.github.io/hts-specs/CSIv1.pdf
 
-    assert 0 <= rbeg <= rend, 'Invalid region {}, {}'.format(rbeg, rend)
-    bins = []
+    if not 0 <= rbeg <= rend:
+        raise ValueError('Invalid region {}, {}'.format(rbeg, rend))
     shift = min_shift + depth * 3
     rend -= 1
     level = total = 0
-    
+
     while level <= depth:
         beg = total + (rbeg >> shift)
         end = total + (rend >> shift)
-        
+
         i = beg
         while i <= end:
             yield i
@@ -141,7 +140,7 @@ def reg2bins_csi(rbeg, rend, min_shift=14, depth=5):
 
 
 class Csi(bai.Bai):
-    """ This class defines the bam CSI index file object and its interface.
+    """This class defines the bam CSI index file object and its interface.
 
     The purpose of this class is the binary parsing of the bam index file (CSI) associated with
     a given bam file. When queried, the Csi object identifies the bins of data that overlap the
@@ -165,8 +164,20 @@ class Csi(bai.Bai):
         _last_pos (int): used for indexing, the byte position of the file head.
 
     """
-    __slots__ = ['_io', '_min_shift', '_UNMAP_BIN', '_magic', '_depth', 'aux', 
-                'current_ref', 'ref_indices', 'n_no_coor', '_last_pos', 'n_refs']
+
+    __slots__ = [
+        '_io',
+        '_min_shift',
+        '_UNMAP_BIN',
+        '_magic',
+        '_depth',
+        'aux',
+        'current_ref',
+        'ref_indices',
+        'n_no_coor',
+        '_last_pos',
+        'n_refs',
+    ]
 
     def __init__(self, filename):
         """Initialization method
@@ -185,16 +196,23 @@ class Csi(bai.Bai):
         if os.path.isfile(filename):
             self._io = gzip.GzipFile(filename)
         else:
-            raise OSError('{} not found. Please change check your path or index your BAM file'.format(filename))
+            raise OSError(
+                '{} not found. Please change check your path or index your BAM file'.format(
+                    filename
+                )
+            )
 
-        # Constant for linear index window size and unmapped bin id
-        self._UNMAP_BIN = 37450
-
-        self._magic, self._min_shift, self._depth, l_aux = unpack("<4s3i", self._io)
+        self._magic, self._min_shift, self._depth, l_aux = unpack(
+            '<4s3i', self._io
+        )
         assert self._magic == b'CSI\x01', 'Wrong CSI magic header'
 
+        # The pseudo-bin holding each reference's read counts is numbered one past the
+        # last real bin, so it depends on the depth (37450 only for depth 5).
+        self._UNMAP_BIN = ((1 << (3 * self._depth + 3)) - 1) // 7 + 1
+
         aux_nref = unpack('<{}Bi'.format(l_aux), self._io)
-        
+
         if l_aux > 0:
             self.aux = aux_nref[:-1]
             self.n_refs = aux_nref[-1]
@@ -207,7 +225,9 @@ class Csi(bai.Bai):
         self.current_ref = None
 
         # Capture the offsets for each reference within the index
-        self.ref_indices = {ref: self.get_ref(ref, idx=True) for ref in range(self.n_refs)}
+        self.ref_indices = {
+            ref: self.get_ref(ref, idx=True) for ref in range(self.n_refs)
+        }
 
         # Get the n_no_coor if it is present
         nnc_dat = self._io.read(8)
@@ -223,7 +243,8 @@ class Csi(bai.Bai):
         this function is a `namedtuple` that contains the virtual offsets
         for the beginning and end of each of these chunks.
 
-        Note: a special case of a chunk is in any Bin labeled as 37450.
+        Note: a special case of a chunk is the pseudo-bin numbered one past the last real
+        bin (37450 for depth 5).
         These bins always contain 2 chunks that provide the statistics
         of the number of reads that are unmapped to that reference.
 
@@ -249,7 +270,7 @@ class Csi(bai.Bai):
         has a bin ID, the bin IDs are only distinct within a given reference. This means
         that 2 or more references can have the same bin IDs. These bin IDs are also
         not in any order as they are essentially a hash dump. Lastly, the only reserved
-        bin ID is 37450. This bin relates to 2 chunks that contain the number of
+        bin ID is the pseudo-bin (one past the last real bin). This bin relates to 2 chunks that contain the number of
         unmapped and mapped reads for a given reference. 2) the chunk(s) of reads that
         are assigned to a given bin.
 
@@ -265,16 +286,24 @@ class Csi(bai.Bai):
             bins (None | dict): None if just indexing the index file or a dictionary
                                 of `bin_id: chunks` pairs
         Raises:
-            AssertionError (Exception): if bin 37450 does not contain 2 chunks exactly
+            AssertionError (Exception): if the pseudo-bin does not contain 2 chunks exactly
         """
         bins = None if idx else {}
 
         for b in range(n_bins):
-            bin_id, loffset, n_chunks = unpack_bid_loffset_nchunk(self._io.read(16))
+            bin_id, loffset, n_chunks = unpack_bid_loffset_nchunk(
+                self._io.read(16)
+            )
             if idx:
                 if bin_id == self._UNMAP_BIN:
-                    assert n_chunks == 2, 'Bin 3740 is supposed to have 2 chunks. This has {}'.format(n_chunks)
-                    unmapped = bai.Unmapped(*unpack_unmapped(self._io.read(32)))
+                    assert (
+                        n_chunks == 2
+                    ), 'Bin 3740 is supposed to have 2 chunks. This has {}'.format(
+                        n_chunks
+                    )
+                    unmapped = bai.Unmapped(
+                        *unpack_unmapped(self._io.read(32))
+                    )
                     self.unmapped[ref_id] = unmapped
                 else:
                     if not n_chunks == 0:
@@ -289,7 +318,9 @@ class Csi(bai.Bai):
 
     # @functools.lru_cache(maxsize=256, typed=True)
     # @lru_cache(6)
-    @bai.conditional_decorator(lambda func: lru_cache(maxsize=6)(func), _PY_VERSION[0] == 2)
+    @bai.conditional_decorator(
+        lambda func: lru_cache(maxsize=6)(func), _PY_VERSION[0] == 2
+    )
     def get_ref(self, ref_id=None, idx=False):
         """Iteratively unpacks all the bins, linear intervals, and chunks for a given reference
 
@@ -328,7 +359,9 @@ class Csi(bai.Bai):
         ref_start = self._io.tell()
 
         if not idx:
-            assert ref_start == self.ref_indices[ref_id].start_offset, 'ref not properly aligned'
+            assert (
+                ref_start == self.ref_indices[ref_id].start_offset
+            ), 'ref not properly aligned'
 
         n_bins = unpack_int32L(self._io.read(4))[0]
         bins = self.get_bins(n_bins, ref_id, idx)
@@ -341,36 +374,65 @@ class Csi(bai.Bai):
             return RefCsi(bins, ref_id)
 
     def query(self, ref_id, start, stop=-1):
-        """ Main query function for determining seek offset to BAM section that
-        AlignedRead objects from specified region start
+        """Find the virtual offset at which to start reading reads in a region.
+
+        Uses the same chunk selection as htslib. CSI has no linear index, so the
+        lower bound comes from the ``loffset`` of the smallest existing bin that
+        contains `start` (walking up to its parents when that bin is absent).
+        Every chunk in a bin that may overlap the region and that ends after
+        that bound is a candidate, and reading starts at the earliest of them.
 
         Args:
-            ref (int): which reference/chromosome TID
+            ref_id (int): which reference/chromosome TID
             start (int): left most bp position of region (zero-based)
-            stop (int): right most bp position of region (zero-based)
+            stop (int): exclusive end of the region (zero-based); a negative
+                value means the end of the reference (default: -1)
 
         Returns:
-            (int): the voffset_beg of the first chunk given the chunk's voffset_end
-                    is greater than the voffset of the linear index that overlaps
-                    the region of interest's start offset
+            int | None: the virtual offset of the earliest candidate chunk, or
+            None if no chunk can hold a read in the region
+
+        Raises:
+            ValueError: if the region is malformed
         """
         if stop < 0:
-            end_offset = self.current_ref.intervals[-1] + 1
-        assert start <= stop, 'Malformed region: start should be <= stop, you entered {}, {}'.format(start, stop)
+            stop = 1 << (self._min_shift + self._depth * 3)
+        if start > stop:
+            raise ValueError(
+                'Malformed region: start should be <= stop, you entered {}, {}'.format(
+                    start, stop
+                )
+            )
 
-        if self.current_ref is None:
-            self.current_ref = self.get_ref(ref_id)
-        elif self.current_ref.ref_id != ref_id:
+        if self.current_ref is None or self.current_ref.ref_id != ref_id:
             self.current_ref = self.get_ref(ref_id)
 
-        for potential_bin in reg2bins_csi(start, stop, min_shift=self._min_shift, depth=self._depth):
+        minimum_offset = self._first_record_offset(start)
+        candidates = []
+        for bin_id in reg2bins_csi(
+            start,
+            max(stop, start + 1),
+            min_shift=self._min_shift,
+            depth=self._depth,
+        ):
             try:
-                pbin = self.current_ref[potential_bin]
+                index_bin = self.current_ref[bin_id]
             except KeyError:
                 continue
+            for chunk in index_bin.chunks:
+                if chunk.voffset_end > minimum_offset:
+                    candidates.append(max(chunk.voffset_beg, minimum_offset))
+        return min(candidates) if candidates else None
 
-            reg_lin_idx = start >> self._min_shift # BAI-style linear index should match with default loffset
-            
-            for chunk in pbin.chunks:
-                if pbin.loffset <= chunk.voffset_end:
-                    return chunk.voffset_beg
+    def _first_record_offset(self, start):
+        """Return the ``loffset`` of the smallest existing bin containing `start`, or 0."""
+        bin_id = ((1 << (self._depth * 3)) - 1) // 7 + (
+            start >> self._min_shift
+        )
+        while True:
+            try:
+                return self.current_ref[bin_id].loffset
+            except KeyError:
+                if bin_id == 0:
+                    return 0
+                bin_id = (bin_id - 1) >> 3

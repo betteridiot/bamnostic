@@ -1,0 +1,44 @@
+# Weekly: add up bamnostic's PyPI and conda downloads and publish them for the README's
+# "total downloads" badge. The numbers are committed to the `badges` branch (created on the
+# first run), so master's history stays clean. Needs the repository secret PEPY_API_KEY
+# (a free key from https://pepy.tech). See .github/scripts/download_counts.py.
+name: download badge
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Count downloads
+        env:
+          PEPY_API_KEY: ${{ secrets.PEPY_API_KEY }}
+        run: python .github/scripts/download_counts.py "$RUNNER_TEMP/badges"
+      - name: Publish to the badges branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin badges; then
+            git switch badges
+          else
+            git switch --orphan badges
+            git rm -rf --quiet . || true
+          fi
+          cp "$RUNNER_TEMP"/badges/*.json .
+          git add downloads.json downloads_detail.json
+          if git diff --cached --quiet; then
+            echo "No change in the download counts."
+          else
+            git commit -m "Update download counts"
+            git push origin badges
+          fi

@@ -1,8 +1,16 @@
 include README.md
-include ./bamnostic/data/*
-include ./LICENSE
-include ./docs/build/*
-include ./CONTRIBUTING*
-include ./CODE_OF_CONDUCT*
-include ./requirements.txt
-include ./version
+include README.rst
+include CHANGELOG.md
+include LICENSE
+include CONTRIBUTING*
+include CODE_OF_CONDUCT*
+include requirements.txt
+include setup.cfg
+include bamnostic/version
+include bamnostic/py.typed
+recursive-include bamnostic *.pyi
+recursive-include bamnostic/data *
+graft tests
+graft docs/source
+include docs/build/*
+global-exclude *.py[cod] __pycache__

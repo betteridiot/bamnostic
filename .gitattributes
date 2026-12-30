@@ -1,0 +1,9 @@
+# Test and example data must keep their exact bytes on every platform: their indexes
+# (.fai, .bai, .csi, .crai, .tbi) record byte offsets, and checksums cover the contents.
+# Without this, Git on Windows (core.autocrlf=true) rewrites text files such as FASTA and
+# SAM with CRLF line endings at checkout, and every offset after the first line is wrong.
+bamnostic/data/** -text
+tests/data/** -text
+*.fa -text
+*.fai -text
+*.sam -text

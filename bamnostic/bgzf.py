@@ -1,13 +1,35 @@
+"""Reading and writing BGZF, the blocked GZIP format used by BAM, CRAI, CSI and TBI files.
+
+BGZF files are series of independent GZIP members of at most 64 KiB, so a position in
+the file can be given as a *virtual offset*: the byte offset of a block shifted left 16
+bits, plus the offset within that block's uncompressed data. :py:class:`BgzfReader` reads
+and seeks by virtual offset; :py:class:`BgzfWriter` writes blocks and the end-of-file
+marker. The format is described in the `SAM specification`_.
+
+This module began as a modified copy of the ``Bio.bgzf`` module of `Biopython`_, written
+by Peter Cock, and keeps his design of the reader and writer:
+
+    Copyright (c) 2010-2015 by Peter Cock. All rights reserved.
+
+Biopython's ``Bio.bgzf`` is distributed under the 3-clause BSD license, the same license
+as bamnostic; see the LICENSE file. bamnostic adds a block cache, line reading and
+end-of-file handling, and keeps Python 2.7 compatibility.
+
+.. _SAM specification: https://samtools.github.io/hts-specs/SAMv1.pdf
+.. _Biopython: https://biopython.org
+
+This code is part of the bamnostic distribution and governed by its
+license.  Please see the LICENSE file that should have been included
+as part of this package.
+"""
+
 import sys
 import zlib
 import struct
 import io
 import os
-import warnings
-import array
-import re
 
-import bamnostic
+import bamnostic  # noqa: F401 (used by the docstring examples)
 from bamnostic.utils import *
 
 _PY_VERSION = sys.version_info
@@ -16,33 +38,30 @@ if _PY_VERSION[0] == 2:
     from io import open
 
 
-def _format_warnings(message, category, filename, lineno, file=None, line=None):
-    """ Warning formatter
-
-    Args:
-        message: warning message
-        category (str): level of warning
-        filename (str): path for warning output
-        lineno (int): Where the warning originates
-
-    Returns:
-        Formatted warning for logging purposes
-
-    """
-    return ' {}:{}:{}: {}\n'.format(category.__name__, filename, lineno, message)
-
-
-warnings.formatwarning = _format_warnings
-
 # Constants used in BGZF format
-_bgzf_magic = b"\x1f\x8b\x08\x04"  # First 4 bytes of BAM file
-_bgzf_header = b"\x1f\x8b\x08\x04\x00\x00\x00\x00\x00\xff\x06\x00\x42\x43\x02\x00"  # Ideal GZIP header
-_bgzf_eof = b"\x1f\x8b\x08\x04\x00\x00\x00\x00\x00\xff\x06\x00BC\x02\x00\x1b\x00\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00"  # 28 null byte signature at the end of a non-truncated BAM file
-_bytes_BC = b"BC"  # "Payload" or Subfield Identifiers 1 & 2 of GZIP header
+_bgzf_magic = b'\x1f\x8b\x08\x04'  # First 4 bytes of BAM file
+_bgzf_header = b'\x1f\x8b\x08\x04\x00\x00\x00\x00\x00\xff\x06\x00\x42\x43\x02\x00'  # Ideal GZIP header
+# 28 null byte signature at the end of a non-truncated BAM file
+_bgzf_eof = (
+    b'\x1f\x8b\x08\x04\x00\x00\x00\x00\x00\xff\x06\x00BC\x02\x00'
+    b'\x1b\x00\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+)
+_bytes_BC = b'BC'  # "Payload" or Subfield Identifiers 1 & 2 of GZIP header
+
+# BSIZE (total block size minus one) is a 16-bit field, so no encoded block may exceed 64 KiB.
+_BGZF_MAX_BLOCK_SIZE = 1 << 16
+
+# Fixed bytes around the DEFLATE payload: header, BSIZE, then CRC32 and ISIZE.
+_BGZF_BLOCK_OVERHEAD = len(_bgzf_header) + 2 + 8
+
+# Uncompressed bytes per block. DEFLATE can expand incompressible input (and always does at
+# compression level 0), so blocks hold less than 64 KiB of data. 0xff00 is the value htslib
+# uses; its worst-case encoding is well under _BGZF_MAX_BLOCK_SIZE.
+_BGZF_MAX_DATA_SIZE = 0xFF00
 
 
 def _as_bytes(s):
-    """ Used to ensure string is treated as bytes
+    """Used to ensure string is treated as bytes
 
     The output
 
@@ -59,7 +78,9 @@ def _as_bytes(s):
     """
     if isinstance(s, bytes):
         return s
-    return bytes(s, encoding='latin_1')
+    if isinstance(s, (bytearray, memoryview)):
+        return bytes(s)
+    return s.encode('latin_1')
 
 
 # Helper compiled structures
@@ -77,7 +98,7 @@ _metaheader_size = struct.calcsize('<4BI2BH2BH')
 
 
 def _bgzf_metaheader(handle):
-    """ Pull out the metadata header for a BGZF block
+    """Pull out the metadata header for a BGZF block
 
     BAM files essentially concatenated GZIP blocks put together into a cohesive file
     format. The caveat to this is that the GZIP blocks are specially formatted to contain
@@ -111,7 +132,14 @@ def _bgzf_metaheader(handle):
     .. _here: https://samtools.github.io/hts-specs/SAMv1.pdf
 
     """
+    block_offset = handle.tell() if hasattr(handle, 'tell') else None
     meta_raw = handle.read(_metaheader_size)
+    if not meta_raw:
+        raise StopIteration('End of file reached')
+    if len(meta_raw) < _metaheader_size:
+        raise IOError(
+            'Truncated BGZF block header at offset {}'.format(block_offset)
+        )
     meta = unpack_bgzf_metaheader(meta_raw)
     ID1, ID2, CM, FLG, MTIME, XFL, OS, XLEN, SI1, SI2, SLEN = meta
 
@@ -120,11 +148,11 @@ def _bgzf_metaheader(handle):
         ID1 == 31,
         ID2 == 139,
         CM == 8,
-        FLG == 4 ,
+        FLG == 4,
         SI1 == 66,
         SI2 == 67,
-        SLEN == 2
-        ]
+        SLEN == 2,
+    ]
 
     if not all(checks):
         raise ValueError('Malformed BGZF block')
@@ -133,7 +161,7 @@ def _bgzf_metaheader(handle):
 
 
 def get_block(handle, offset=0):
-    r""" Pulls out entire GZIP block
+    r"""Pulls out entire GZIP block
 
     Used primarily for copying the header block of a BAM file. However,
     it can be used to copy any BGZF block within a BAM file that starts at
@@ -162,8 +190,8 @@ def get_block(handle, offset=0):
 
     """
 
-    if isinstance(handle, bamnostic.core.AlignmentFile):
-        handle = handle._handle.name # get the raw file object, not wrapper
+    if hasattr(handle, '_handle'):
+        handle = handle._handle.name
     elif type(handle) == str:
         handle = handle
     with open(handle, 'rb') as header_handle:
@@ -175,9 +203,9 @@ def get_block(handle, offset=0):
         BSIZE_raw = header_handle.read(2)
         BSIZE = struct.unpack('<H', BSIZE_raw)[0]
 
-        # capture the CRC32 and ISIZE fields in addition to compressed data
-        # 6 = XLEN, 19 = spec offset, 8 = CRC32 & ISIZE -> -5
-        block_tail = header_handle.read(BSIZE - 5)
+        block_tail = header_handle.read(
+            BSIZE + 1 - len(meta_raw) - len(BSIZE_raw)
+        )
         return meta_raw + BSIZE_raw + block_tail
 
 
@@ -210,34 +238,54 @@ def _load_bgzf_block(handle):
     """
 
     # Pull in the BGZF block header information
+    block_offset = handle.tell() if hasattr(handle, 'tell') else None
     header, _ = _bgzf_metaheader(handle)
     XLEN = header[-4]
-    BSIZE = unpack('<H', handle)
+    bsize_bytes = handle.read(2)
+    if len(bsize_bytes) < 2:
+        raise IOError('Truncated BGZF block at offset {}'.format(block_offset))
+    BSIZE = struct.unpack('<H', bsize_bytes)[0]
 
     # Expose the compressed data
     d_size = BSIZE - XLEN - 19
+    compressed = handle.read(d_size)
+    integrity = handle.read(_integrity_size)
+    if len(compressed) < d_size or len(integrity) < _integrity_size:
+        raise IOError(
+            'Truncated BGZF block at offset {}: the file ends inside it'.format(
+                block_offset
+            )
+        )
     d_obj = zlib.decompressobj(-15)
-    data = d_obj.decompress(handle.read(d_size)) + d_obj.flush()
+    data = d_obj.decompress(compressed) + d_obj.flush()
 
     # Checking data integrity
-    CRC32, ISIZE = unpack_gzip_integrity(handle.read(_integrity_size))
+    CRC32, ISIZE = unpack_gzip_integrity(integrity)
     deflated_crc = zlib.crc32(data)
     if deflated_crc < 0:
         deflated_crc = deflated_crc % (1 << 32)
     if CRC32 != deflated_crc:
-        raise ValueError('CRCs are not equal: is {}, not {}'.format(CRC32, deflated_crc))
-    if ISIZE != len(data):
-        raise ValueError('unequal uncompressed data size')
+        raise ValueError(
+            'CRCs are not equal: is {}, not {}'.format(CRC32, deflated_crc)
+        )
+    # ISIZE repeats the uncompressed length. The CRC check above already proves the data
+    # intact, and htslib reads blocks whose ISIZE is wrong, so a mismatch is not an error.
 
     return BSIZE + 1, data
 
 
 class BgzfReader(object):
-    """ The BAM reader. Heavily modified from Peter Cock's BgzfReader.
-    """
+    """The BAM reader. Heavily modified from Peter Cock's BgzfReader."""
 
-    def __init__(self, filepath_or_object, mode="rb", max_cache=None, 
-                filename=None, duplicate_filehandle=None, ignore_truncation=False):
+    def __init__(
+        self,
+        filepath_or_object,
+        mode='rb',
+        max_cache=None,
+        filename=None,
+        duplicate_filehandle=None,
+        ignore_truncation=False,
+    ):
         """Initialize the class.
 
         Args:
@@ -254,27 +302,31 @@ class BgzfReader(object):
         if max_cache is None:
             pass
         elif max_cache < 1:
-            raise ValueError("Use max_cache with a minimum of 1")
+            raise ValueError('Use max_cache with a minimum of 1')
         self._buffers = LruDict(max_cache=max_cache)
 
         # handle contradictory arguments caused by synonyms
         if filepath_or_object and filename and filename != filepath_or_object:
-            raise ValueError('filepath_or_object and filename parameters do not match. Try using only one')
+            raise ValueError(
+                'filepath_or_object and filename parameters do not match. Try using only one'
+            )
         elif filepath_or_object:
             pass
         else:
             if filename:
                 filepath_or_object = filename
             else:
-                raise ValueError('either filepath_or_object or filename must be set')
+                raise ValueError(
+                    'either filepath_or_object or filename must be set'
+                )
 
         # Check to see if file object or path was passed
         if isinstance(filepath_or_object, io.IOBase):
             handle = filepath_or_object
         else:
-            handle = open(filepath_or_object, "rb")
+            handle = open(filepath_or_object, 'rb')
 
-        self._text = "b" not in mode.lower()
+        self._text = 'b' not in mode.lower()
         if 'b' not in mode.lower():
             raise IOError('BGZF file format requires binary mode ("rb")')
 
@@ -305,7 +357,9 @@ class BgzfReader(object):
         elif start_offset in self._buffers:
             # Already in cache
             try:
-                self._buffer, self._block_raw_length = self._buffers.get(start_offset)
+                self._buffer, self._block_raw_length = self._buffers.get(
+                    start_offset
+                )
             except TypeError:
                 pass
             self._within_block_offset = 0
@@ -323,7 +377,7 @@ class BgzfReader(object):
             # EOF
             block_size = 0
             if self._text:
-                self._buffer = ""
+                self._buffer = ''
             else:
                 self._buffer = b''
         self._within_block_offset = 0
@@ -335,7 +389,9 @@ class BgzfReader(object):
     def tell(self):
         """Return a 64-bit unsigned BGZF virtual offset."""
 
-        return make_virtual_offset(self._block_start_offset, self._within_block_offset)
+        return make_virtual_offset(
+            self._block_start_offset, self._within_block_offset
+        )
 
     def seek(self, virtual_offset):
         """Seek to a 64-bit unsigned BGZF virtual offset.
@@ -381,7 +437,11 @@ class BgzfReader(object):
             assert start_offset == self._block_start_offset
         if within_block > len(self._buffer):
             if not (within_block == 0 and len(self._buffer) == 0):
-                raise ValueError("Within offset {} but block size only {}".format(within_block, len(self._buffer)))
+                raise ValueError(
+                    'Within offset {} but block size only {}'.format(
+                        within_block, len(self._buffer)
+                    )
+                )
         self._within_block_offset = within_block
         return virtual_offset
 
@@ -401,19 +461,21 @@ class BgzfReader(object):
         """
 
         if size < 0:
-            raise NotImplementedError("Don't be greedy, that could be massive!")
+            raise NotImplementedError(
+                "Don't be greedy, that could be massive!"
+            )
         elif size == 0:
             if self._text:
-                return ""
+                return ''
             else:
-                return b""
+                return b''
 
         # If size is a real positive integer
         else:
             if self._text:
-                data = ""
+                data = ''
             else:
-                data = b""
+                data = b''
 
             # Avoids recursion, but will still effectively get all the data
             # for both long and short reads. It doesn't matter if it overflows
@@ -422,21 +484,24 @@ class BgzfReader(object):
                 if self._within_block_offset + size <= len(self._buffer):
                     # This may leave us right at the end of a block
                     # (lazy loading, don't load the next block unless we have too)
-                    data += self._buffer[self._within_block_offset:self._within_block_offset + size]
+                    data += self._buffer[
+                        self._within_block_offset : self._within_block_offset
+                        + size
+                    ]
                     self._within_block_offset += size
                     assert data  # Must be at least 1 byte
                     return data
                 else:
                     # if read data overflows to next block
                     # pull in rest of data in current block
-                    sub_data = self._buffer[self._within_block_offset:]
+                    sub_data = self._buffer[self._within_block_offset :]
                     data += sub_data
                     # decrement size so that we only pull the rest of the data
                     # from next block
                     size -= len(sub_data)
-                    self._load_block()  # will reset offsets
-
-                    if not self._buffer:
+                    # Empty blocks may appear anywhere in a BGZF file (htslib skips them);
+                    # only the end of the file ends the data.
+                    if not self._load_next_nonempty_block():
                         return data  # EOF
 
             else:
@@ -444,13 +509,55 @@ class BgzfReader(object):
                 return data
 
     def readline(self):
-        """Read a single line for the BGZF file.
+        """Read one line from the BGZF file, including its trailing newline.
 
-        Binary operations do not support `readline()`. Code is commented
-        out for posterity sake
+        Lines may span any number of BGZF blocks. After a line that ends exactly
+        at the end of a block, the next block is loaded so that :py:meth:`tell`
+        returns the virtual offset of the following line.
 
+        Returns:
+            bytes: the next line, or an empty bytes object at the end of the file
         """
-        raise NotImplementedError("Readline does not work on byte data")
+        pieces = []
+        while True:
+            newline_index = self._buffer.find(b'\n', self._within_block_offset)
+            if newline_index == -1:
+                pieces.append(self._buffer[self._within_block_offset :])
+                if not self._load_next_nonempty_block():
+                    return b''.join(pieces)
+                continue
+            line_end = newline_index + 1
+            pieces.append(self._buffer[self._within_block_offset : line_end])
+            if line_end == len(self._buffer):
+                self._load_next_nonempty_block()
+            else:
+                self._within_block_offset = line_end
+            return b''.join(pieces)
+
+    def _load_next_nonempty_block(self):
+        """Load the next BGZF block that holds data, skipping empty blocks.
+
+        Returns:
+            bool: False once the end of the file is reached
+        """
+        while True:
+            next_offset = self._block_start_offset + self._block_raw_length
+            if next_offset >= self._file_size():
+                self._buffer = b''
+                self._within_block_offset = 0
+                return False
+            self._load_block(next_offset)
+            if self._buffer:
+                return True
+
+    def _file_size(self):
+        """Return the size of the underlying file in bytes, measured once."""
+        if getattr(self, '_cached_file_size', None) is None:
+            position = self._handle.tell()
+            self._handle.seek(0, os.SEEK_END)
+            self._cached_file_size = self._handle.tell()
+            self._handle.seek(position)
+        return self._cached_file_size
 
     def __iter__(self):
         """Iterate over the lines in the BGZF file."""
@@ -500,7 +607,7 @@ class BgzfReader(object):
 class BgzfWriter(object):
     """Define a BGZFWriter object."""
 
-    def __init__(self, filepath_or_object, mode="wb", compresslevel=6):
+    def __init__(self, filepath_or_object, mode='wb', compresslevel=6):
         """Initialize the class."""
         if isinstance(filepath_or_object, io.IOBase):
             handle = filepath_or_object
@@ -518,36 +625,46 @@ class BgzfWriter(object):
             else:
                 handle = open(filename, "wb")
         """
-        self._text = "b" not in mode.lower()
+        self._text = 'b' not in mode.lower()
         self._handle = handle
-        self._buffer = b""
+        self._buffer = b''
         self.compresslevel = compresslevel
 
     def _write_block(self, block):
-        """Write provided data to file as a single BGZF compressed block (PRIVATE)."""
-        # print("Saving %i bytes" % len(block))
-        start_offset = self._handle.tell()
-        assert len(block) <= 65536
+        """Write provided data to file as a single BGZF compressed block (PRIVATE).
+
+        Args:
+            block (bytes): uncompressed data, at most ``_BGZF_MAX_DATA_SIZE`` bytes
+
+        Raises:
+            ValueError: if `block` is too large, or its encoded form would not
+                fit in the 16-bit BSIZE field of the BGZF header
+        """
+        if len(block) > _BGZF_MAX_DATA_SIZE:
+            raise ValueError(
+                'BGZF blocks hold at most {} uncompressed bytes, got {}'.format(
+                    _BGZF_MAX_DATA_SIZE, len(block)
+                )
+            )
+
         # Giving a negative window bits means no gzip/zlib headers,
         # -15 used in samtools
-        c = zlib.compressobj(self.compresslevel,
-                             zlib.DEFLATED,
-                             -15,
-                             zlib.DEF_MEM_LEVEL,
-                             0)
-        compressed = c.compress(block) + c.flush()
-        del c
-        assert len(compressed) < 65536, \
-            "TODO - Didn't compress enough, try less data in this block"
-        crc = zlib.crc32(block)
-        # Should cope with a mix of Python platforms...
-        if crc < 0:
-            crc = struct.pack("<i", crc)
-        else:
-            crc = struct.pack("<I", crc)
-        bsize = struct.pack("<H", len(compressed) + 25)  # includes -1
-        crc = struct.pack("<I", zlib.crc32(block) & 0xffffffff)
-        uncompressed_length = struct.pack("<I", len(block))
+        compressor = zlib.compressobj(
+            self.compresslevel, zlib.DEFLATED, -15, zlib.DEF_MEM_LEVEL, 0
+        )
+        compressed = compressor.compress(block) + compressor.flush()
+
+        block_size = len(compressed) + _BGZF_BLOCK_OVERHEAD
+        if block_size > _BGZF_MAX_BLOCK_SIZE:
+            raise ValueError(
+                'Encoded BGZF block of {} bytes exceeds the {} byte limit'.format(
+                    block_size, _BGZF_MAX_BLOCK_SIZE
+                )
+            )
+
+        bsize = struct.pack('<H', block_size - 1)
+        crc = struct.pack('<I', zlib.crc32(block) & 0xFFFFFFFF)
+        uncompressed_length = struct.pack('<I', len(block))
         # Fixed 16 bytes,
         # gzip magic bytes (4) mod time (4),
         # gzip flag (1), os (1), extra length which is six (2),
@@ -556,34 +673,28 @@ class BgzfWriter(object):
         # 2 bytes: block length as BC sub field (2)
         # X bytes: the data
         # 8 bytes: crc (4), uncompressed data length (4)
-        data = _bgzf_header + bsize + compressed + crc + uncompressed_length
-        self._handle.write(data)
+        self._handle.write(
+            _bgzf_header + bsize + compressed + crc + uncompressed_length
+        )
 
     def write(self, data):
-        """Write method for the class."""
+        """Buffer data and write out every full BGZF block.
 
-        # TODO - Check bytes vs unicode
-        data = _as_bytes(data)
-        # block_size = 2**16 = 65536
-        data_len = len(data)
-        if len(self._buffer) + data_len < 65536:
-            # print("Cached %r" % data)
-            self._buffer += data
-            return
-        else:
-            # print("Got %r, writing out some data..." % data)
-            self._buffer += data
-            while len(self._buffer) >= 65536:
-                self._write_block(self._buffer[:65536])
-                self._buffer = self._buffer[65536:]
+        Args:
+            data (bytes | bytearray | str): data to compress into the file
+        """
+        self._buffer += _as_bytes(data)
+        while len(self._buffer) >= _BGZF_MAX_DATA_SIZE:
+            self._write_block(self._buffer[:_BGZF_MAX_DATA_SIZE])
+            self._buffer = self._buffer[_BGZF_MAX_DATA_SIZE:]
 
     def flush(self):
         """Flush data explicitly."""
-        while len(self._buffer) >= 65536:
-            self._write_block(self._buffer[:65535])
-            self._buffer = self._buffer[65535:]
+        while len(self._buffer) >= _BGZF_MAX_DATA_SIZE:
+            self._write_block(self._buffer[:_BGZF_MAX_DATA_SIZE])
+            self._buffer = self._buffer[_BGZF_MAX_DATA_SIZE:]
         self._write_block(self._buffer)
-        self._buffer = b""
+        self._buffer = b''
         self._handle.flush()
 
     def close(self):

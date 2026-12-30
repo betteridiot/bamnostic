@@ -2,6 +2,9 @@
 import bamnostic as bs
 import pytest
 
+pytestmark = pytest.mark.basic
+
+
 def test_header():
     with bs.AlignmentFile(bs.example_bam, 'rb') as bam:
         expected = {0: ('chr1', 1575), 1: ('chr2', 1584)}
@@ -23,4 +26,4 @@ def test_check_index():
 
 def test_get_index():
     with pytest.warns(UserWarning):
-        bam_no_bai = bs.AlignmentFile(bs.example_bam, index_filename='not_a_file.bai')
+        bs.AlignmentFile(bs.example_bam, index_filename='not_a_file.bai')

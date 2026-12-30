@@ -7,3 +7,4 @@ bamnostic.egg-info/
 .eggs/
 updating_bamnostic.txt
 upload_to_pypi
+mutants/

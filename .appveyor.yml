@@ -33,6 +33,9 @@ test_script:
             }
         } | Where-Object { $_ } | Sort-Object
 
+        # bamnostic supports Python 2.7 and 3.6 or later; skip any older Python 3 on the image
+        $versions = $versions | Where-Object { $_ -eq [version]"2.7" -or $_ -ge [version]"3.6" }
+
         # Test each version
         foreach ($ver in $versions) {
             $verStr = $ver.ToString().Replace('.', '')
@@ -45,7 +48,9 @@ test_script:
                 python --version
                 pip install --upgrade pip
                 pip install .[test]
-                pytest
+                # pytest reads its settings from pyproject.toml (or setup.cfg for pytest 4.6)
+                python -m pytest
+                if ($LASTEXITCODE -ne 0) { throw "Tests failed on Python $ver" }
             }
         }
 
