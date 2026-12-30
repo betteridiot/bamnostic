@@ -1,225 +1,276 @@
-|Documentation Status| |Conda Version| |PyPI version| |Maintainability|
+.. This file is generated from README.md for the PyPI project page; edit README.md instead.
+   Regenerate with:
+   sed -e 's#](bamnostic/data/README.md)#](https://github.com/betteridiot/bamnostic/blob/master/bamnostic/data/README.md)#' \
+       -e 's#](tests/README.md)#](https://github.com/betteridiot/bamnostic/blob/master/tests/README.md)#' README.md \
+     | pandoc -f gfm -t rst --wrap=preserve -o README.rst
+   then add this comment back at the top.
 
-|status| |DOI| |License|
+|Documentation Status|
+|PyPI version|
+|Python versions|
+|Conda Version|
+|JOSS|
+|DOI|
+|License|
 
-+---------------------------+------------------------------------------+
-| Platform                  | Build Status                             |
-+===========================+==========================================+
-| Windows                   | |Build status Appveyor|                  |
-+---------------------------+------------------------------------------+
-| conda                     | |noarch|                                 |
-+---------------------------+------------------------------------------+
+================== ===================
+Platform           Build status
+================== ===================
+Windows (AppVeyor) |Build status|
+conda-forge        |conda-forge build|
+================== ===================
 
-+---------------------+------------------------------------------------+
-| Host                | Downloads                                      |
-+=====================+================================================+
-| PyPI                | |Downloads|                                    |
-+---------------------+------------------------------------------------+
-| conda               | |Conda Downloads|                              |
-+---------------------+------------------------------------------------+
++-------------+-------------------------------------------------------+
+| Host        | Downloads                                             |
++=============+=======================================================+
+| PyPI        | |Total downloads| |Monthly downloads| |PyPI downloads |
+|             | per month|                                            |
++-------------+-------------------------------------------------------+
+| conda-forge | |Conda downloads|                                     |
++-------------+-------------------------------------------------------+
+| All sources | |Total downloads, PyPI and conda|                     |
++-------------+-------------------------------------------------------+
 
-BAMnostic
+bamnostic
 =========
 
-a *pure Python*, **OS-agnositic** Binary Alignment Map (BAM) file parser
-and random access tool.
+A *pure Python*, **OS-agnostic** toolkit for reading and writing SAM, BAM and CRAM files
+and their indexes.
 
-Note:
------
+-  **Formats**: SAM (plain and bgzip-compressed), BAM, and CRAM 3.0 and 3.1 (reading and
+   writing), with BAI, CSI, TBI and CRAI indexes (reading and building).
+-  **No dependencies**: only the Python standard library. No compiler, no htslib.
+-  **Portable**: CPython 2.7 and 3.6 or later, and PyPy. Being pure Python, it is written
+   to run on any operating system with a Python interpreter, including Windows, macOS,
+   Linux, and Android and iOS terminal environments; the test suite runs on Linux and, through
+   AppVeyor, on Windows.
+-  **pysam-style API**: ``AlignmentFile``, ``fetch()``, ``count()``, ``count_coverage()``,
+   ``mate()``, ``head()`` and the rest, with answers checked against htslib.
 
-Documentation can be found at
-`here <http://bamnostic.readthedocs.io/en/latest/>`__ or by going to
-this address: http://bamnostic.readthedocs.io. Documentation was made
-available through `Read the Docs <https://readthedocs.org/>`__.
+The documentation is at https://bamnostic.readthedocs.io.
 
 --------------
 
 Installation
 ------------
 
-There are 4 methods of installation available (choose one):
-
-Through the ``conda`` package manager (`Anaconda Cloud <https://anaconda.org/conda-forge/bamnostic>`__)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+bamnostic is pure Python, so any of these works on any platform.
 
 .. code:: bash
 
-   # first, add the conda-forge channel to your conda build
-   conda config --add channels conda-forge
+   # from conda-forge
+   conda install -c conda-forge bamnostic
 
-   # now bamnostic is available for install
-   conda install --solver=libmamba bamnostic
+   # from PyPI
+   pip install bamnostic            # add --user if you do not have administrator rights
 
-Through the Python Package Index (`PyPI <https://pypi.org/>`__)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   # the development version, straight from GitHub
+   pip install git+https://github.com/betteridiot/bamnostic.git
 
-.. code:: bash
-
-   pip install bamnostic
-
-   # or, if you don't have superuser access
-   pip install --user bamnostic
-
-Through pip+Github
-~~~~~~~~~~~~~~~~~~
-
-.. code:: bash
-
-   # again, use --user if you don't have superuser access
-   pip install -e git+https://github.com/betteridiot/bamnostic.git#egg=bamnostic
-
-   # or, if you don't have superuser access
-   pip install --user -e git+https://github.com/betteridiot/bamnostic.git#bamnostic#egg=bamnostic
-
-Traditional GitHub clone
-~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code:: bash
-
+   # from a clone, to work on bamnostic itself
    git clone https://github.com/betteridiot/bamnostic.git
    cd bamnostic
    pip install -e .
-
-   # or, if you don't have superuser access
-   pip install --user -e .
 
 --------------
 
 Quickstart
 ----------
 
-Bamnostic is meant to be a reduced drop-in replacement for
-`pysam <https://github.com/pysam-developers/pysam>`__. As such it has
-much the same API as ``pysam`` with regard to BAM-related operations.
-**Note**: the ``pileup()`` method is not supported at this time. ###
-Importing
+bamnostic follows `pysam <https://github.com/pysam-developers/pysam>`__'s API, so code
+written for pysam's SAM/BAM/CRAM support usually runs unchanged. (``pileup()`` is not
+supported.) These examples use the example files installed with bamnostic; they are run
+as part of the test suite, so their output is exact.
+
+Opening a file
+~~~~~~~~~~~~~~
 
 .. code:: python
 
    >>> import bamnostic as bs
-
-Loading your BAM file (Note: CRAM format are not supported at this time)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Bamnostic comes with an example BAM (and respective BAI) file just to
-play around with the output. Note, however, that the example BAM file
-does not contain many reference contigs. Therefore, random access is
-limited. This example file is made availble through
-``bamnostic.example_bam``, which is a just a string path to the BAM file
-within the package.
-
-.. code:: python
-
    >>> bam = bs.AlignmentFile(bs.example_bam, 'rb')
+   >>> bam.references, bam.lengths
+   (('chr1', 'chr2'), (1575, 1584))
 
-Get the header
-~~~~~~~~~~~~~~
-
-**Note**: this will print out the SAM header. If the SAM header is not
-in the BAM file, it will print out the dictionary representation of the
-BAM header. It is a dictionary of refID keys with contig names and
-length tuple values.
+The mode letters follow pysam: ``'rb'`` for BAM, ``'rc'`` for CRAM, and ``'r'`` to detect the
+format. CRAM files need the reference sequence they were written against.
 
 .. code:: python
 
-   >>> bam.header
-   {0: ('chr1', 1575), 1: ('chr2', 1584)}
+   >>> sam = bs.AlignmentFile(bs.example_sam_gz, 'r')
+   >>> cram = bs.AlignmentFile(bs.example_cram, 'rc', reference_filename=bs.example_fasta)
+   >>> type(sam).__name__, type(cram).__name__
+   ('SamReader', 'CramReader')
 
-Data validation through ``head()``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Reading reads
+~~~~~~~~~~~~~
+
+Printed reads are valid SAM lines (1-based positions, optional fields in alphabetical
+order). ``head()`` looks at the first reads without moving the file position.
 
 .. code:: python
 
-   >>>bam.head(n=2)
-   [EAS56_57:6:190:289:82  69  chr1    100 0   *   =   100 0   CTCAAGGTTGTTGCAAGGGGGTCTATGTGAACAAA <<<7<<<;<<<<<<<<8;;<7;4<;<;;;;;94<; MF:C:192,
-    EAS56_57:6:190:289:82  137 chr1    100 73  35M =   100 0   AGGGGTGCAGAGCCGAGTCACGGGGTTGCCAGCAC <<<<<<;<<<<<<<<<<;<<;<<<<;8<6;9;;2; MF:C:64 Aq:C:0  NM:C:0  UQ:C:0  H0:C:1  H1:C:0]
+   >>> for read in bam.head(n=2):
+   ...     print(read)
+   EAS56_57:6:190:289:82   69  chr1    100 0   *   =   100 0   CTCAAGGTTGTTGCAAGGGGGTCTATGTGAACAAA <<<7<<<;<<<<<<<<8;;<7;4<;<;;;;;94<; MF:i:192
+   EAS56_57:6:190:289:82   137 chr1    100 73  35M =   100 0   AGGGGTGCAGAGCCGAGTCACGGGGTTGCCAGCAC <<<<<<;<<<<<<<<<<;<<;<<<<;8<6;9;;2; Aq:i:0  H0:i:1  H1:i:0  MF:i:64 NM:i:0  UQ:i:0
 
-Getting the first read
-~~~~~~~~~~~~~~~~~~~~~~
+Attributes use Python's 0-based positions, as pysam does:
 
 .. code:: python
 
    >>> first_read = next(bam)
-   >>> print(first_read)
-   EAS56_57:6:190:289:82   69  chr1    100 0   *   =   100 0   CTCAAGGTTGTTGCAAGGGGGTCTATGTGAACAAA <<<7<<<;<<<<<<<<8;;<7;4<;<;;;;;94<; MF:C:192
-
-Exploring the read
-~~~~~~~~~~~~~~~~~~
-
-.. code:: python
-
-   # read name
    >>> print(first_read.read_name)
    EAS56_57:6:190:289:82
-
-   # 0-based position
-   >>> print(first_read.pos)
-   99
-
-   # nucleotide sequence
+   >>> first_read.pos, first_read.flag
+   (99, 69)
+   >>> bs.utils.flag_decode(first_read.flag)
+   [(1, 'read paired'), (4, 'read unmapped'), (64, 'first in pair')]
    >>> print(first_read.seq)
    CTCAAGGTTGTTGCAAGGGGGTCTATGTGAACAAA
 
-   # Read FLAG
-   >>> print(first_read.flag)
-   69
-
-   # decoded FLAG
-   >>> bs.utils.flag_decode(first_read.flag)
-   [(1, 'read paired'), (4, 'read unmapped'), (64, 'first in pair')]
-
-Random Access
+Random access
 ~~~~~~~~~~~~~
+
+With an index, ``fetch()`` returns the reads overlapping a region (0-based, half-open), and
+``count()`` counts them. Every format answers the same way:
 
 .. code:: python
 
-   >>> for i, read in enumerate(bam.fetch('chr2', 1, 100)):
-   ...    if i >= 3:
-   ...        break
-   ...    print(read)
+   >>> for read in list(bam.fetch('chr2', 1, 100))[:3]:
+   ...     print('%s %d %s' % (read.read_name, read.pos, read.cigarstring))
+   B7_591:8:4:841:340 0 36M
+   EAS54_67:4:142:943:582 0 35M
+   EAS54_67:6:43:859:229 0 35M
+   >>> bam.count('chr2', 1000, 1100), sam.count('chr2', 1000, 1100), cram.count('chr2', 1000, 1100)
+   (178, 178, 178)
 
-   B7_591:8:4:841:340  73  chr2    1   99  36M *   0   0   TTCAAATGAACTTCTGTAATTGAAAAATTCATTTAA    <<<<<<<<;<<<<<<<<;<<<<<;<;:<<<<<<<;;    MF:C:18 Aq:C:77 NM:C:0  UQ:C:0  H0:C:1  H1:C:0
-   EAS54_67:4:142:943:582  73  chr2    1   99  35M *   0   0   TTCAAATGAACTTCTGTAATTGAAAAATTCATTTA <<<<<<;<<<<<<:<<;<<<<;<<<;<<<:;<<<5 MF:C:18 Aq:C:41 NM:C:0  UQ:C:0  H0:C:1  H1:C:0
-   EAS54_67:6:43:859:229   153 chr2    1   66  35M *   0   0   TTCAAATGAACTTCTGTAATTGAAAAATTCATTTA +37<=<.;<<7.;77<5<<0<<<;<<<27<<<<<< MF:C:32 Aq:C:0  NM:C:0  UQ:C:0  H0:C:1  H1:C:0
+Region strings are 0-based by default, for compatibility with earlier bamnostic releases;
+pass ``one_based=True`` to read them as samtools does:
+
+.. code:: python
+
+   >>> bam.count('chr2:1-100', one_based=True)
+   83
+
+Writing and indexing
+~~~~~~~~~~~~~~~~~~~~
+
+.. code:: python
+
+   >>> import os, tempfile
+   >>> path = os.path.join(tempfile.mkdtemp(), 'subset.bam')
+   >>> out = bs.AlignmentFile(path, 'wb', copy_header=bs.example_bam)
+   >>> for read in bs.AlignmentFile(bs.example_bam, 'rb').fetch('chr2', 0, 100):
+   ...     out.write(read)
+   >>> out.close()
+   >>> print(os.path.basename(bs.build_index(path)))
+   subset.bam.bai
+   >>> bs.AlignmentFile(path, 'rb').count('chr2')
+   83
+
+``'w'`` writes SAM and ``'wc'`` writes CRAM (with ``reference_filename``, or
+``format_options=['no_ref=1']`` for reference-free CRAM). ``build_index()`` writes the same
+indexes as ``samtools index`` and ``tabix``: BAI or CSI for BAM, BAI, CSI or TBI for bgzipped
+SAM, and CRAI for CRAM.
+
+More examples are in the `Getting Started <https://bamnostic.readthedocs.io/en/latest/quickstart.html>`__
+guide.
 
 --------------
 
-Introduction
+Example data
 ------------
 
-Next-Generation Sequencing
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+bamnostic installs the same 3,270 reads (the ``ex1`` example from samtools) in every format
+it supports, each with its indexes, plus the reference they were aligned to. All were
+written by htslib, not by bamnostic.
 
-The field of genomics requires sequencing data produced by
-Next-Generation sequencing (NGS) platforms (such as
-`Illumina <https://www.illumina.com/>`__). These data take the form of
-millions of short strings that represent the nucleotide sequences (A, T,
-C, or G) of the sample fragments processed by the NGS platform. More
-information regarding the NGS workflow can be found
-`here <https://www.illumina.com/content/dam/illumina-marketing/documents/products/illumina_sequencing_introduction.pdf>`__
-An example of a single entry (known as FASTQ) can be seen below (`FASTQ
-Format <https://en.wikipedia.org/wiki/FASTQ_format>`__):
++----------------------+----------------------+----------------------+
+| Attribute            | File                 | Indexes              |
++======================+======================+======================+
+| ``bam                | ``example.bam``      | ``.bai``, ``.csi``   |
+| nostic.example_bam`` |                      |                      |
++----------------------+----------------------+----------------------+
+| ``bam                | ``example.sam``      | none (plain SAM      |
+| nostic.example_sam`` | (plain text, read    | cannot be indexed)   |
+|                      | start to end)        |                      |
++----------------------+----------------------+----------------------+
+| ``bamnos             | ``example.sam.gz``   | ``.bai``, ``.csi``,  |
+| tic.example_sam_gz`` | (bgzipped)           | ``.tbi``             |
++----------------------+----------------------+----------------------+
+| ``bamn               | ``example.cram``     | ``.crai``            |
+| ostic.example_cram`` | (CRAM 3.0)           |                      |
++----------------------+----------------------+----------------------+
+| ``bamnosti           | `                    | ``.crai``            |
+| c.example_cram_v31`` | `example_v3.1.cram`` |                      |
+|                      | (CRAM 3.1)           |                      |
++----------------------+----------------------+----------------------+
+| ``bamno              | ``example.fa`` (the  | ``.fai``             |
+| stic.example_fasta`` | reference)           |                      |
++----------------------+----------------------+----------------------+
+
+See `Example data <https://bamnostic.readthedocs.io/en/latest/example_data.html>`__ and
+```bamnostic/data/README.md`` <https://github.com/betteridiot/bamnostic/blob/master/bamnostic/data/README.md>`__ for details and provenance.
+
+--------------
+
+Running the tests
+-----------------
+
+The test suite uses `pytest <https://docs.pytest.org/>`__ and nothing else: no compiled code,
+no network access, no other bioinformatics tools. It runs on CPython 2.7 (with pytest 4.6)
+and 3.6 or later, and on PyPy.
 
 .. code:: bash
 
-   @SRR001666.1 071112_SLXA-EAS1_s_7:5:1:817:345 length=36
-   GGGTGATGGCCGCTGCCGATGGCGTCAAATCCCACC
-   +SRR001666.1 071112_SLXA-EAS1_s_7:5:1:817:345 length=36
-   IIIIIIIIIIIIIIIIIIIIIIIIIIIIII9IG9IC
+   pip install -e . pytest
 
-Each entry details the read name, lenght, string representation, and
-quality of each aligned base along the read. ### SAM/BAM Format The data
-from the NGS platforms are often aligned to reference genome. That is,
-each entry goes through an alignment algorithm that finds the best
-position that the entry matches along a known reference sequence. The
-alignment step extends the original entry with a sundry of additional
-attributes. A few of the included attributes are contig, position, and
-Compact Idiosyncratic Gapped Alignment Report (CIGAR) string. The
-modified entry is called the An example Sequence Alignment Map (SAM)
-entry can be see below (`SAM
-format <https://samtools.github.io/hts-specs/SAMv1.pdf>`__):
+   # everything, including the examples in the docstrings
+   pytest --doctest-modules -o doctest_optionflags="NORMALIZE_WHITESPACE ALLOW_UNICODE ELLIPSIS ALLOW_BYTES" tests bamnostic
 
-.. code:: bash
+   # one level at a time
+   pytest -m basic          # imports, opening each format, headers, reads, example files
+   pytest -m intermediate   # region queries, counting, coverage, tags, writing, index building
+   pytest -m advanced       # htslib-pinned edge cases, broken files, CRAM, compression codecs
+
+   # include the long parameter sweeps (skipped by default)
+   pytest --run-exhaustive  # or: BAMNOSTIC_EXHAUSTIVE=1 pytest
+
+bamnostic aims to give the same answers as htslib (and so pysam and samtools). The tests
+check this against files and answers produced by htslib and stored in the repository, so
+htslib is not needed to run them:
+
+-  the packaged example files, which must give identical reads in every format, and whose
+   htslib-written indexes bamnostic's index builder must reproduce;
+-  an edge-case BAM file with htslib's answers recorded in the tests;
+-  a CRAM corpus written by htslib with different versions and options, with the reads and
+   region-query results pysam returns for it;
+-  the official `htscodecs <https://github.com/samtools/htscodecs>`__ test vectors for the CRAM
+   compression codecs;
+-  deliberately damaged copies of the example BAM file, which must raise clean errors;
+-  the ``>>>`` examples in this README and in the user guide.
+
+If pysam is installed, a few extra tests also have htslib read files bamnostic wrote.
+See `Running the tests <https://bamnostic.readthedocs.io/en/latest/testing.html>`__ and
+```tests/README.md`` <https://github.com/betteridiot/bamnostic/blob/master/tests/README.md>`__ for the full guide, including how to regenerate the
+reference files.
+
+--------------
+
+Background
+----------
+
+SAM, BAM and CRAM
+~~~~~~~~~~~~~~~~~
+
+Sequencing instruments produce millions of short reads, usually stored as
+`FASTQ <https://en.wikipedia.org/wiki/FASTQ_format>`__. Aligning the reads to a reference
+genome adds, for each read, the reference sequence and position it maps to, a CIGAR string
+describing the alignment, and other attributes. The result is stored in the Sequence
+Alignment Map (`SAM <https://samtools.github.io/hts-specs/SAMv1.pdf>`__) format:
+
+.. code:: text
 
    @HD VN:1.5 SO:coordinate
    @SQ SN:ref LN:45
@@ -230,154 +281,139 @@ format <https://samtools.github.io/hts-specs/SAMv1.pdf>`__):
    r003 2064 ref 29 17 6H5M       *  0   0 TAGGC             * SA:Z:ref,9,+,5S6M,30,1;
    r001  147 ref 37 30 9M         =  7 -39 CAGCGGCAT         * NM:i:1
 
-There are many benefits to the SAM format: human-readable, each entry is
-contained to a single line (supporting simple stream analysis), concise
-description of the read’s quality and position, and a file header
-metadata that supports integrity and reproducibility. Additionally, a
-compressed form of the SAM format was designed in parallel. It is called
-the Binary Alignment Map
-(`BAM <https://samtools.github.io/hts-specs/SAMv1.pdf>`__). Using a
-series of clever byte encoding of each SAM entry, the data are
-compressed into specialized, concatenated GZIP blocks called Blocked GNU
-Zip Format (`BGZF <https://samtools.github.io/hts-specs/SAMv1.pdf>`__)
-blocks. Each BGZF block contains a finite amount of data (≈65Kb). While
-the whole file is GZIP compatible, each individual block is also
-independently GZIP compatible. This data structure, ultimately, makes
-the file larger than just a normal GZIP file, but it also allow for
-random access within the file though the use of a BAM Index file
-(`BAI <https://samtools.github.io/hts-specs/SAMv1.pdf>`__).
+SAM is readable text with one read per line. The Binary Alignment Map (BAM) stores the same
+records in binary form, compressed into independent GZIP blocks of up to 64 KiB (the
+`BGZF <https://samtools.github.io/hts-specs/SAMv1.pdf>`__ format). Because each block can be
+decompressed on its own, an index can point straight at the reads in a region.
+`CRAM <https://samtools.github.io/hts-specs/CRAMv3.pdf>`__ goes further: it stores bases as
+differences from the reference and compresses each kind of data separately, which makes
+files considerably smaller.
 
-BAI
-~~~
+Indexes
+~~~~~~~
 
-The BAI file, often produced via
-`samtools <http://samtools.sourceforge.net/>`__, requires the BAM file
-to be sorted prior to indexing. Using a modified R-tree binning
-strategy, each reference contig is divided into sequential,
-non-overlapping bins. That is a parent bin may contain numerous
-children, but none of the children bins overlap another’s assigned
-interval. Each BAM entry is then assigned to the bin that fully contains
-it. A visual description of the binning strategy can be found
-`here <https://samtools.github.io/hts-specs/SAMv1.pdf>`__. Each bin is
-comprised of chunks, and each chunk contains its respective start and
-stop byte positions within the BAM file. In addition to the bin index, a
-linear index is produced as well. Again, the reference contig is divided
-into equally sized windows (covering ≈16Kbp/each). Along those windows,
-the start offset of the first read that **overlaps** that window is
-stored. Now, given a region of interest, the first bin that overlaps the
-region is looked up. The chunks in the bin are stored as *virtual
-offsets*. A virtual offset is a 64-bit unsigned integer that is
-comprised of the compressed offset ``coffset`` (indicating the byte
-position of the start of the containing BGZF block) and the uncompressed
-offset ``uoffset`` (indicating the byte position within the uncompressed
-data of the BGZF block that the data starts). A virtual offset is
-calculated by:
+An index lets a reader jump to the reads in a region instead of reading the whole file.
+BAI and CSI indexes divide each reference into a hierarchy of bins; every read is assigned
+to the smallest bin that contains it, and each bin lists the stretches of the file
+("chunks") that hold its reads. A linear index records, for each 16 kbp window, where the
+first read overlapping it starts. Positions in BGZF files are *virtual offsets*: the byte
+offset of a compressed block (``coffset``) and the offset within its uncompressed data
+(``uoffset``):
 
-.. code:: python
+.. code:: text
 
    virtual_offset = coffset << 16 | uoffset
-
-Similarly, the complement of the above is as follows:
-
-.. code:: python
-
    coffset = virtual_offset >> 16
-   uoffset = virtual_offset ^ (coffset << 16)
+   uoffset = virtual_offset & 0xFFFF
 
-A simple seek call against the BAM file will put the head at the start
-of your region of interest.
+`TBI <https://samtools.github.io/hts-specs/tabix.pdf>`__ indexes apply the same scheme to
+bgzipped text such as SAM, `CSI <https://samtools.github.io/hts-specs/CSIv1.pdf>`__ allows
+longer references than BAI, and CRAI indexes CRAM files slice by slice.
 
 --------------
 
 Motivation
 ----------
 
-The common practice within the field of genomics/genetics when analyzing
-BAM files is to use the program known as
-`samtools <http://samtools.sourceforge.net/>`__. The maintainers of
-samtools have done a tremendous job of providing distributions that work
-on a multitude of operating systems. While samtools is powerful, as a
-command line interface, it is also limited in that it doesn’t really
-afford the ability to perform real-time dynamic processing of reads
-(without requiring many system calls to samtools). Due to its general
-nature and inherent readability, a package was written in Python called
-`pysam <https://github.com/pysam-developers/pysam>`__. This package
-allowed users a very comfortable means to doing such dynamic processing.
-However, the foundation of these tools is built on a C-API called
-`htslib <https://github.com/samtools/htslib>`__ and htslib cannot be
-compiled in a Windows environment. By extension, neither can pysam. In
-building a tool for genomic visualization, I wanted it to be platform
-agnostic. This is precisely when I found out that the tools I had
-planned to use as a backend did not work on Windows…the most prevalent
-operation system in the end-user world. So, I wrote **bamnostic**. As of
-this writing, bamnostic is OS-agnostic and written completely in Pure
-Python–requiring only the standard library (and ``pytest`` for the test
-suite). Special care was taken to ensure that it would run on all
-versions of CPython 2.7 or greater. Additionally, it runs in both stable
-versions of PyPy. While it may perform slower than its C counterparts,
-bamnostic opens up the science to a much greater end-user group. Lastly,
-it is lightweight enough to fit into any simple web server
-(e.g. `Flask <http://flask.pocoo.org/>`__), further expanding the
-science of genetics/genomics.
+The usual tools for alignment files are `samtools <https://www.htslib.org/>`__ and, from
+Python, `pysam <https://github.com/pysam-developers/pysam>`__. Both are built on the C
+library `htslib <https://github.com/samtools/htslib>`__, which does not build natively on
+Windows, so neither does pysam.
+
+bamnostic began as the back end of a genome visualisation tool that had to run on any
+operating system, including Windows, the most common one among end users. It is written
+entirely in Python using only the standard library, runs on CPython 2.7 or later and on
+PyPy, and is light enough to embed in a web server or a desktop application. It is slower
+than its C counterparts, but it opens the analysis of sequencing data to a much wider
+range of users and platforms.
 
 --------------
 
 Citation
 --------
 
-If you use bamnostic in your analyses, please consider citing `Li et al
-(2009) <http://www.ncbi.nlm.nih.gov/pubmed/19505943>`__ as well.
-Regarding the citation for bamnostic, please use the JoSS journal
-article (click on the JOSS badge above) or use the following: >Sherman
-MD and Mills RE, (2018). BAMnostic: an OS-agnostic toolkit for genomic
-sequence analysis . Journal of Open Source Software, 3(28), 826,
-https://doi.org/10.21105/joss.00826
+If you use bamnostic in your work, please cite the JOSS article:
+
+   Sherman MD and Mills RE (2018). BAMnostic: an OS-agnostic toolkit for genomic sequence
+   analysis. *Journal of Open Source Software*, 3(28), 826. https://doi.org/10.21105/joss.00826
+
+Please also consider citing the SAM/BAM format paper,
+`Li et al. (2009) <https://pubmed.ncbi.nlm.nih.gov/19505943/>`__.
 
 --------------
 
-Community Guidelines:
----------------------
+Community guidelines
+--------------------
 
-Eagerly accepting PRs for improvements, optimizations, or features. For
-any questions or issues, please feel free to make a post to bamnostic’s
-`Issue tracker <https://github.com/betteridiot/bamnostic/issues>`__ on
-github or read over our
-`CONTRIBUTING <https://github.com/betteridiot/bamnostic/blob/master/CONTRIBUTING.md>`__
-documentation.
+Pull requests with improvements, optimizations or features are welcome. For questions or
+problems, open an issue on the `issue tracker <https://github.com/betteridiot/bamnostic/issues>`__
+(templates for bug reports and feature requests are provided), and see
+`CONTRIBUTING <https://github.com/betteridiot/bamnostic/blob/master/CONTRIBUTING.md>`__ and
+the `Code of Conduct <https://github.com/betteridiot/bamnostic/blob/master/CODE_OF_CONDUCT.md>`__.
+
+Community contributors
+~~~~~~~~~~~~~~~~~~~~~~
+
+With thanks to everyone who has helped bamnostic:
+
+1. `@GeekLogan <https://github.com/GeekLogan>`__
+2. `@giesselmann <https://github.com/giesselmann>`__
+3. `@olgabot <https://github.com/olgabot>`__
+4. `@OliverVoogd <https://github.com/OliverVoogd>`__
+5. `@gmat <https://github.com/gmat>`__
+6. `@JMencius <https://github.com/JMencius>`__
 
 --------------
 
-Commmunity Contributors:
-------------------------
+Acknowledgements and attribution
+--------------------------------
 
-Below you will find a list of contributors and it acts as a small token
-of my gratitude to the community that has helped support this project.
-1. `@GeekLogan <https://github.com/GeekLogan>`__ 2.
-`@giesselmann <https://github.com/giesselmann>`__ 3.
-`@olgabot <https://github.com/olgabot>`__ 4.
-`@OliverVoogd <https://github.com/OliverVoogd>`__ 5.
-`@gmat <https://github.com/gmat>`__
-`@JMencius <https://github.com/JMencius>`__
+bamnostic builds on the work of several projects:
+
+-  `Biopython <https://biopython.org>`__ **and Peter Cock.** bamnostic's BGZF reader and writer
+   (``bamnostic/bgzf.py``) began as a modified copy of Biopython's ``Bio.bgzf`` module by Peter
+   Cock, and parts of the BAM reader and ``BamWriter`` are adapted from his BAM code. That code
+   is copyright (c) 2010-2015 Peter Cock and distributed under the 3-clause BSD license,
+   the same license as bamnostic.
+-  `htslib <https://github.com/samtools/htslib>`__ **and** `samtools <https://github.com/samtools/samtools>`__
+   (Genome Research Ltd. and contributors, MIT/Expat license). bamnostic follows htslib's
+   behavior wherever the specifications leave room: its CRAM decoding, index building and
+   region queries are written to match htslib's ``cram_decode.c``, ``cram_index.c``, ``hts.c`` and
+   ``tbx.c``. The example reads and reference (``ex1``) come from samtools.
+-  `pysam <https://github.com/pysam-developers/pysam>`__ (MIT license). bamnostic's API is
+   modelled on pysam's, the example reference is taken from pysam's test data, and pysam
+   produced the reference answers the test suite checks against.
+-  `htscodecs <https://github.com/samtools/htscodecs>`__ (BSD license). The CRAM 3.1
+   codecs follow its reference implementation, and its official test vectors are included
+   in ``tests/data/codecs/htscodecs``.
+-  `hts-specs <https://github.com/samtools/hts-specs>`__, the SAM, BAM, CRAM, BGZF, BAI,
+   CSI and tabix specifications that bamnostic implements.
 
 .. |Documentation Status| image:: https://readthedocs.org/projects/bamnostic/badge/?version=latest
    :target: https://bamnostic.readthedocs.io/en/latest/?badge=latest
+.. |PyPI version| image:: https://img.shields.io/pypi/v/bamnostic.svg
+   :target: https://pypi.org/project/bamnostic/
+.. |Python versions| image:: https://img.shields.io/pypi/pyversions/bamnostic.svg
+   :target: https://pypi.org/project/bamnostic/
 .. |Conda Version| image:: https://img.shields.io/conda/vn/conda-forge/bamnostic.svg
    :target: https://anaconda.org/conda-forge/bamnostic
-.. |PyPI version| image:: https://badge.fury.io/py/bamnostic.svg
-   :target: https://badge.fury.io/py/bamnostic
-.. |Maintainability| image:: https://api.codeclimate.com/v1/badges/d7e36e72f109c598c86d/maintainability
-   :target: https://codeclimate.com/github/betteridiot/bamnostic/maintainability
-.. |status| image:: http://joss.theoj.org/papers/9952b35bbb30ca6c01e6a27b80006bd8/status.svg
-   :target: http://joss.theoj.org/papers/9952b35bbb30ca6c01e6a27b80006bd8
+.. |JOSS| image:: https://joss.theoj.org/papers/10.21105/joss.00826/status.svg
+   :target: https://doi.org/10.21105/joss.00826
 .. |DOI| image:: https://zenodo.org/badge/121782433.svg
    :target: https://zenodo.org/badge/latestdoi/121782433
 .. |License| image:: https://img.shields.io/badge/License-BSD%203--Clause-blue.svg
    :target: https://github.com/betteridiot/bamnostic/blob/master/LICENSE
-.. |Build status Appveyor| image:: https://ci.appveyor.com/api/projects/status/y95q02gkv3lgmlf4/branch/master?svg=true
+.. |Build status| image:: https://ci.appveyor.com/api/projects/status/y95q02gkv3lgmlf4/branch/master?svg=true
    :target: https://ci.appveyor.com/project/betteridiot/bamnostic/branch/master
-.. |noarch| image:: https://img.shields.io/circleci/project/github/conda-forge/bamnostic-feedstock/master.svg?label=noarch
-   :target: https://circleci.com/gh/conda-forge/bamnostic-feedstock
-.. |Downloads| image:: http://pepy.tech/badge/bamnostic
-   :target: http://pepy.tech/project/bamnostic
-.. |Conda Downloads| image:: https://img.shields.io/conda/dn/conda-forge/bamnostic.svg
+.. |conda-forge build| image:: https://dev.azure.com/conda-forge/feedstock-builds/_apis/build/status/bamnostic-feedstock?branchName=main
+   :target: https://dev.azure.com/conda-forge/feedstock-builds/_build/latest?definitionId=3668&branchName=main
+.. |Total downloads| image:: https://static.pepy.tech/personalized-badge/bamnostic?period=total&units=international_system&left_color=grey&right_color=blue&left_text=total
+   :target: https://pepy.tech/projects/bamnostic
+.. |Monthly downloads| image:: https://static.pepy.tech/personalized-badge/bamnostic?period=month&units=international_system&left_color=grey&right_color=blue&left_text=per%20month
+   :target: https://pepy.tech/projects/bamnostic
+.. |PyPI downloads per month| image:: https://img.shields.io/pypi/dm/bamnostic.svg
+   :target: https://pypistats.org/packages/bamnostic
+.. |Conda downloads| image:: https://img.shields.io/conda/dn/conda-forge/bamnostic.svg
    :target: https://anaconda.org/conda-forge/bamnostic
+.. |Total downloads, PyPI and conda| image:: https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/betteridiot/bamnostic/badges/downloads.json
+   :target: https://github.com/betteridiot/bamnostic/blob/badges/downloads_detail.json

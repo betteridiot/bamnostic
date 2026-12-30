@@ -31,8 +31,6 @@ from __future__ import division
 import struct
 import os
 import sys
-import warnings
-from array import array
 from collections import namedtuple
 
 _PY_VERSION = sys.version_info
@@ -43,9 +41,6 @@ else:
     from functools import lru_cache
 
 from bamnostic.utils import *
-
-
-warnings.formatwarning = format_warnings
 
 # Helper compiled structs
 unpack_chunk = struct.Struct('<2Q').unpack
@@ -77,7 +72,10 @@ class Chunk(object):
         self.voffset_beg, self.voffset_end = unpack_chunk(handle.read(16))
 
     def __repr__(self):
-        return 'Chunk(voffset_beg={}, voffset_end={})'.format(self.voffset_beg, self.voffset_end)
+        return 'Chunk(voffset_beg={}, voffset_end={})'.format(
+            self.voffset_beg, self.voffset_end
+        )
+
 
 class Ref(object):
     __slots__ = ['bins', 'intervals', 'ref_id']
@@ -108,7 +106,13 @@ def reg2bin(rbeg, rend):
 
     Returns:
         (int): distinct bin ID for largest superset bin of region
+
+    Raises:
+        ValueError: if the range is malformed or invalid
+
     """
+    if not 0 <= rbeg <= rend:
+        raise ValueError('Invalid region {}, {}'.format(rbeg, rend))
     left_shift = 15
     for i in range(14, 27, 3):
         if rbeg >> i == (rend - 1) >> i:
@@ -129,7 +133,7 @@ def reg2bins(rbeg, rend):
         (int): bin IDs for overlapping bins of region
 
     Raises:
-        AssertionError (Exception): if the range is malformed or invalid
+        ValueError: if the range is malformed or invalid
     """
     # Based off the algorithm presented in:
     # https://samtools.github.io/hts-specs/SAMv1.pdf
@@ -139,9 +143,10 @@ def reg2bins(rbeg, rend):
     BIN_ID_STARTS = (0, 1, 9, 73, 585, 4681)
 
     # Maximum range supported by specifications.
-    MAX_RNG = (2 ** 29) - 1
+    MAX_RNG = (2**29) - 1
 
-    assert 0 <= rbeg <= rend <= MAX_RNG, 'Invalid region {}, {}'.format(rbeg, rend)
+    if not 0 <= rbeg <= rend <= MAX_RNG:
+        raise ValueError('Invalid region {}, {}'.format(rbeg, rend))
 
     for start, shift in zip(BIN_ID_STARTS, range(29, 13, -3)):
         i = rbeg >> shift if rbeg > 0 else 0
@@ -151,8 +156,12 @@ def reg2bins(rbeg, rend):
             yield start + bin_id_offset
 
 
+# Exclusive end of the largest region the BAI binning scheme covers (2**29 bp).
+_BAI_MAX_POSITION = 1 << 29
+
+
 class Bai(object):
-    """ This class defines the bam index file object and its interface.
+    """This class defines the bam index file object and its interface.
 
     The purpose of this class is the binary parsing of the bam index file (BAI) associated with
     a given bam file. When queried, the Bai object identifies the bins of data that overlap the
@@ -177,9 +186,20 @@ class Bai(object):
         _last_pos (int): used for indexing, the byte position of the file head.
 
     """
-    __slots__ = ['_io', '_LINEAR_INDEX_WINDOW', '_UNMAP_BIN', 'BAM_LIDX_SHIFT',
-                 'magic', 'n_refs', 'unmapped', 'current_ref', 'ref_indices',
-                 'n_no_coor', '_last_pos']
+
+    __slots__ = [
+        '_io',
+        '_LINEAR_INDEX_WINDOW',
+        '_UNMAP_BIN',
+        'BAM_LIDX_SHIFT',
+        'magic',
+        'n_refs',
+        'unmapped',
+        'current_ref',
+        'ref_indices',
+        'n_no_coor',
+        '_last_pos',
+    ]
 
     def __init__(self, filename):
         """Initialization method
@@ -198,21 +218,27 @@ class Bai(object):
         if os.path.isfile(filename):
             self._io = open(filename, 'rb')
         else:
-            raise OSError('{} not found. Please change check your path or index your BAM file'.format(filename))
+            raise OSError(
+                '{} not found. Please change check your path or index your BAM file'.format(
+                    filename
+                )
+            )
 
         # Constant for linear index window size and unmapped bin id
         self._LINEAR_INDEX_WINDOW = 16384
         self._UNMAP_BIN = 37450
         self.BAM_LIDX_SHIFT = 14
 
-        self.magic, self.n_refs = unpack("<4sl", self._io)
+        self.magic, self.n_refs = unpack('<4sl', self._io)
         assert self.magic == b'BAI\x01', 'Wrong BAI magic header'
 
         self.unmapped = {}
         self.current_ref = None
 
         # Capture the offsets for each reference within the index
-        self.ref_indices = {ref: self.get_ref(ref, idx=True) for ref in range(self.n_refs)}
+        self.ref_indices = {
+            ref: self.get_ref(ref, idx=True) for ref in range(self.n_refs)
+        }
 
         # Get the n_no_coor if it is present
         nnc_dat = self._io.read(8)
@@ -302,12 +328,18 @@ class Bai(object):
 
             if idx:
                 if bin_id == self._UNMAP_BIN:
-                    assert n_chunks == 2, 'Bin 3740 is supposed to have 2 chunks. This has {}'.format(n_chunks)
+                    assert (
+                        n_chunks == 2
+                    ), 'Bin 3740 is supposed to have 2 chunks. This has {}'.format(
+                        n_chunks
+                    )
                     unmapped = Unmapped(*unpack_unmapped(self._io.read(32)))
                     self.unmapped[ref_id] = unmapped
                 else:
                     if not n_chunks == 0:
-                        self._io.seek(16 * n_chunks, 1)  # 16 = struct.calcsize('<2Q')
+                        self._io.seek(
+                            16 * n_chunks, 1
+                        )  # 16 = struct.calcsize('<2Q')
             else:
                 chunks = self.get_chunks(n_chunks)
                 bins[bin_id] = chunks
@@ -318,7 +350,9 @@ class Bai(object):
 
     # @functools.lru_cache(maxsize=256, typed=True)
     # @lru_cache(6)
-    @conditional_decorator(lambda func: lru_cache(maxsize=6)(func), _PY_VERSION[0] == 2)
+    @conditional_decorator(
+        lambda func: lru_cache(maxsize=6)(func), _PY_VERSION[0] == 2
+    )
     def get_ref(self, ref_id=None, idx=False):
         """Interatively unpacks all the bins, linear intervals, and chunks for a given reference
 
@@ -356,7 +390,9 @@ class Bai(object):
         ref_start = self._io.tell()
 
         if not idx:
-            assert ref_start == self.ref_indices[ref_id].start_offset, 'ref not properly aligned'
+            assert (
+                ref_start == self.ref_indices[ref_id].start_offset
+            ), 'ref not properly aligned'
 
         n_bins = unpack_int32L(self._io.read(4))[0]
         bins = self.get_bins(n_bins, ref_id, idx)
@@ -375,44 +411,53 @@ class Bai(object):
             return Ref(bins, ints, ref_id)
 
     def query(self, ref_id, start, stop=-1):
-        """ Main query function for determining seek offset to BAM section that
-        AlignedRead objects from specified region start
+        """Find the virtual offset at which to start reading reads in a region.
+
+        Uses the same chunk selection as htslib: every chunk in a bin that may
+        overlap the region and that ends after the linear-index offset for
+        `start` is a candidate, and reading starts at the earliest of them.
 
         Args:
-            ref (int): which reference/chromosome TID
+            ref_id (int): which reference/chromosome TID
             start (int): left most bp position of region (zero-based)
-            stop (int): right most bp position of region (zero-based)
+            stop (int): exclusive end of the region (zero-based); a negative
+                value means the end of the reference (default: -1)
 
         Returns:
-            (int): the voffset_beg of the first chunk given the chunk's voffset_end
-                    is greater than the voffset of the linear index that overlaps
-                    the region of interest's start offset
+            int | None: the virtual offset of the earliest candidate chunk, or
+            None if no chunk can hold a read in the region
+
+        Raises:
+            ValueError: if the region is malformed
         """
         if stop < 0:
-            end_offset = self.current_ref.intervals[-1] + 1
-        assert start <= stop, 'Malformed region: start should be <= stop, you entered {}, {}'.format(start, stop)
+            stop = _BAI_MAX_POSITION
+        if start > stop:
+            raise ValueError(
+                'Malformed region: start should be <= stop, you entered {}, {}'.format(
+                    start, stop
+                )
+            )
 
-        if self.current_ref is None:
+        if self.current_ref is None or self.current_ref.ref_id != ref_id:
             self.current_ref = self.get_ref(ref_id)
-        elif self.current_ref.ref_id != ref_id:
-            self.current_ref = self.get_ref(ref_id)
 
-        # get linear index first
+        intervals = self.current_ref.intervals
+        minimum_offset = 0
+        if intervals:
+            window = start >> self.BAM_LIDX_SHIFT
+            minimum_offset = intervals[min(window, len(intervals) - 1)]
 
-        reg_lin_idx = start >> self.BAM_LIDX_SHIFT
-
-        l_idx = reg_lin_idx if reg_lin_idx < len(self.current_ref.intervals) else -1
-        linear_offset = self.current_ref.intervals[l_idx]
-
-        for binID in reg2bins(start, stop):
+        candidates = []
+        for bin_id in reg2bins(start, max(stop, start + 1)):
             try:
-                bin_chunks = self.current_ref[binID]
+                bin_chunks = self.current_ref[bin_id]
             except KeyError:
                 continue
-
             for chunk in bin_chunks:
-                if chunk.voffset_beg <= linear_offset <= chunk.voffset_end:
-                    return chunk.voffset_beg
+                if chunk.voffset_end > minimum_offset:
+                    candidates.append(max(chunk.voffset_beg, minimum_offset))
+        return min(candidates) if candidates else None
 
     def seek(self, offset=None, whence=0):
         """Simple seek function for binary files

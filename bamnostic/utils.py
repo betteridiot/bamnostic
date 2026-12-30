@@ -1,7 +1,3 @@
-from __future__ import print_function
-from __future__ import absolute_import
-from __future__ import division
-
 """Module utilities and constants used throughout bamnostic
 Copyright (c) 2018, Marcus D. Sherman
 
@@ -38,12 +34,18 @@ SOFTWARE.
 
 """
 
+from __future__ import print_function
+from __future__ import absolute_import
+from __future__ import division
+
+
 import struct
 from collections import OrderedDict, namedtuple
 import collections
 
 # Python 2 doesn't put abstract base classes in the same spot as Python 3
 import sys
+
 _PY_VERSION = sys.version_info
 _is_pypy = '__pypy__' in sys.builtin_module_names
 
@@ -75,7 +77,6 @@ def format_warnings(message, category, filename, lineno, file=None, line=None):
     """
     return ' {}:{}: {}:{}'.format(filename, lineno, category.__name__, message)
 
-warnings.formatwarning = format_warnings
 
 # pre-compiled structures to reduce iterative unpacking
 unpack_int32 = struct.Struct('<i').unpack
@@ -85,10 +86,11 @@ unpack_int32L = struct.Struct('<l').unpack
 # Helper class for performant named indexing of region of interests
 class Roi(object):
     r"""Small __slots__ class for region of interest parsing"""
+
     __slots__ = ['__contig', 'start', 'stop', '__tid']
 
     def __init__(self, contig=None, start=None, stop=None, tid=None):
-        r""" Initialize the class
+        r"""Initialize the class
 
         Args:
             contig (str): string representation of chromosome/contig of interest
@@ -96,7 +98,12 @@ class Roi(object):
             stop (int): ending base position of region of interest
             tid (int): position of reference within the BAM header
         """
-        self.__contig, self.start, self.stop, self.__tid = contig, start, stop, tid
+        self.__contig, self.start, self.stop, self.__tid = (
+            contig,
+            start,
+            stop,
+            tid,
+        )
 
     @property
     def contig(self):
@@ -116,11 +123,17 @@ class Roi(object):
 
     def __repr__(self):
         if self.tid is not None and not self.contig:
-            return 'Roi(tid: {}, start: {}, stop: {})'.format(self.tid, self.start, self.stop)
+            return 'Roi(tid: {}, start: {}, stop: {})'.format(
+                self.tid, self.start, self.stop
+            )
         elif self.contig and self.tid is None:
-            return 'Roi(contig: {}, start: {}, stop: {})'.format(self.contig, self.start, self.stop)
+            return 'Roi(contig: {}, start: {}, stop: {})'.format(
+                self.contig, self.start, self.stop
+            )
         else:
-            return 'Roi(tid: {}, contig: {}, start: {}, stop: {})'.format(self.tid, self.contig, self.start, self.stop)
+            return 'Roi(tid: {}, contig: {}, start: {}, stop: {})'.format(
+                self.tid, self.contig, self.start, self.stop
+            )
 
     def __str__(self):
         return self.__repr__()
@@ -168,12 +181,20 @@ def flag_decode(flag_code):
     ====  =====  ==================================================================
 
     """
-    flags = {0x1: 'read paired', 0x2: 'read mapped in proper pair',
-             0x4: 'read unmapped', 0x8: 'mate unmapped',
-             0x10: 'read reverse strand', 0x20: 'mate reverse strand',
-             0x40: 'first in pair', 0x80: 'second in pair',
-             0x100: 'secondary alignment', 0x200: 'QC fail',
-             0x400: 'PCR or optical duplicate', 0x800: 'supplementary alignment'}
+    flags = {
+        0x1: 'read paired',
+        0x2: 'read mapped in proper pair',
+        0x4: 'read unmapped',
+        0x8: 'mate unmapped',
+        0x10: 'read reverse strand',
+        0x20: 'mate reverse strand',
+        0x40: 'first in pair',
+        0x80: 'second in pair',
+        0x100: 'secondary alignment',
+        0x200: 'QC fail',
+        0x400: 'PCR or optical duplicate',
+        0x800: 'supplementary alignment',
+    }
 
     if isinstance(flag_code, numbers.Integral):
         code = flag_code
@@ -184,19 +205,50 @@ def flag_decode(flag_code):
     return sorted([(key, flags[key]) for key in flags if key & code])
 
 
+try:
+    _read_user_input = raw_input
+except NameError:
+    _read_user_input = input
+
+
 def yes_no(message):
-    """ Simple prompt parser"""
+    """Simple prompt parser"""
     yes = set(['yes', 'ye', 'y', ''])
     no = set(['no', 'n'])
     print(message)
     while True:
-        answer = input('Would you like to continue? [y/n] ').lower()
+        answer = _read_user_input('Would you like to continue? [y/n] ').lower()
         if answer in yes:
             return True
         elif answer in no:
             return False
         else:
             print('Please answer "Yes" or "No"')
+
+
+def check_read_callback(read_callback):
+    """Validate a ``read_callback`` argument before any reads are filtered.
+
+    Args:
+        read_callback (str | callable): ``'all'``, ``'nofilter'``, or a function
+            that takes a read and returns a boolean
+
+    Raises:
+        RuntimeError: if `read_callback` is none of the accepted values
+
+    Examples:
+        >>> check_read_callback('all')
+        >>> check_read_callback(lambda read: True)
+        >>> check_read_callback('everything')
+        Traceback (most recent call last):
+            ...
+        RuntimeError: read_callback should be "all", "nofilter", or a custom function that returns a boolean
+    """
+    if read_callback in ('all', 'nofilter') or callable(read_callback):
+        return
+    raise RuntimeError(
+        'read_callback should be "all", "nofilter", or a custom function that returns a boolean'
+    )
 
 
 def filter_read(read, read_callback='all'):
@@ -213,11 +265,13 @@ def filter_read(read, read_callback='all'):
     elif callable(read_callback):
         return read_callback(read)
     else:
-        raise RuntimeError('read_callback should be "all", "nofilter", or a custom function that returns a boolean')
+        raise RuntimeError(
+            'read_callback should be "all", "nofilter", or a custom function that returns a boolean'
+        )
 
 
 def _parse_sam_region(region):
-    """ Splits and casts SAM-formatted regions"""
+    """Splits and casts SAM-formatted regions"""
     sam_region = ':'.join(region.split()).replace('-', ':').split(':')
 
     # convert start and stop to integers
@@ -227,7 +281,7 @@ def _parse_sam_region(region):
 
 
 def _handle_split_region(split_roi, until_eof=False):
-    """ Checks format against `until_eof` and creates the Roi object
+    """Checks format against `until_eof` and creates the Roi object
 
     Args:
         split_roi (:py:obj:`list` or :py::obj:`tuple`): the contig, start, and stop information.
@@ -251,15 +305,26 @@ def _handle_split_region(split_roi, until_eof=False):
         if None in split_roi[1:]:
             # make sure the user wants to continue if they have used an open-ended region
             if not until_eof:
-                raise ValueError('Open-ended region while `until_eof` is set to False')
+                raise ValueError(
+                    'Open-ended region while `until_eof` is set to False'
+                )
         return Roi(*split_roi)
     else:
         raise ValueError('improper region format')
 
 
-def parse_region(contig=None, start=None, stop=None, region=None,
-                 tid=None, reference=None, end=None, until_eof=False):
-    r""" Parses region information from all user set parameters.
+def parse_region(
+    contig=None,
+    start=None,
+    stop=None,
+    region=None,
+    tid=None,
+    reference=None,
+    end=None,
+    until_eof=False,
+    one_based=False,
+):
+    r"""Parses region information from all user set parameters.
 
     The main goal of this function is to handle the many different ways a user
     can put in genomic region data. One way is through keyword arguments. This
@@ -292,6 +357,9 @@ def parse_region(contig=None, start=None, stop=None, region=None,
         region (str): SAM region formatted string. Accepts tab-delimited values as well
         tid (int): the refID or target id of a reference/contig
         until_eof (bool): iterate until end of file (default: False)
+        one_based (bool): read the start of a SAM-formatted string (``'chr1:10-100'``)
+            as 1-based and inclusive, as ``samtools`` does (default: False). Tab-delimited
+            strings and the `start`/`stop` arguments are always 0-based.
 
     Returns:
         query (:py:class:`bamnostic.utils.Roi`): region of interest formatted as an object with named attributes.
@@ -337,7 +405,9 @@ def parse_region(contig=None, start=None, stop=None, region=None,
     # Check synonyms for the reference sequence
     if contig and reference:
         if contig != reference:
-            raise ValueError('either contig or reference must be set, not both')
+            raise ValueError(
+                'either contig or reference must be set, not both'
+            )
         else:
             contig = contig
     elif contig or reference:
@@ -350,7 +420,11 @@ def parse_region(contig=None, start=None, stop=None, region=None,
     # check for SAM-formatted regions or bed file format
     elif region or (contig is not None and (':' in contig or '\t' in contig)):
         roi = region if region else contig
-        query = _handle_split_region(_parse_sam_region(roi), until_eof=until_eof)
+        query = _handle_split_region(
+            _parse_sam_region(roi), until_eof=until_eof
+        )
+        if one_based and '\t' not in roi and query.start is not None:
+            query.start -= 1
     else:
         if tid and not contig:
             contig = None
@@ -360,7 +434,9 @@ def parse_region(contig=None, start=None, stop=None, region=None,
         else:
             stop = stop if stop else end
 
-        query = _handle_split_region((contig, start, stop), until_eof=until_eof)
+        query = _handle_split_region(
+            (contig, start, stop), until_eof=until_eof
+        )
 
     query.tid = tid
 
@@ -394,8 +470,8 @@ def unpack(fmt, _io, is_array=False):
     try:
         # if it is byte object
         out = struct.unpack(fmt, _io)
-    except:
-        # if it is a file object
+    except (TypeError, struct.error):
+        # a file object (Python 3 raises TypeError for it, Python 2 struct.error)
         out = struct.unpack(fmt, _io.read(size))
     if len(out) > 1 or is_array:
         return out
@@ -432,11 +508,15 @@ def make_virtual_offset(block_start_offset, within_block_offset):
 
     """
     if within_block_offset < 0 or within_block_offset >= 65536:
-        raise ValueError("Require 0 <= within_block_offset < 2**16, got %i" %
-                         within_block_offset)
+        raise ValueError(
+            'Require 0 <= within_block_offset < 2**16, got %i'
+            % within_block_offset
+        )
     if block_start_offset < 0 or block_start_offset >= 281474976710656:
-        raise ValueError("Require 0 <= block_start_offset < 2**48, got %i" %
-                         block_start_offset)
+        raise ValueError(
+            'Require 0 <= block_start_offset < 2**48, got %i'
+            % block_start_offset
+        )
     return (block_start_offset << 16) | within_block_offset
 
 
@@ -461,7 +541,7 @@ class LruDict(OrderedDict):
     """
 
     def __init__(self, *args, **kwargs):
-        """ Initialize the dictionary based on collections.OrderedDict. This
+        """Initialize the dictionary based on collections.OrderedDict. This
         is built of the basic `OrderedDict`. The major difference in instantiation
         is the usage of the `max_cache` argument. This sets the dictionary size
         to be used.
@@ -480,20 +560,20 @@ class LruDict(OrderedDict):
                 self.mode = True
         except AttributeError:
             self.max_cache = 128
-            self.mode = False # FIFO
+            self.mode = False  # FIFO
         super(LruDict, self).__init__(*args, **kwargs)
         self.__map = {}
 
         if _is_pypy:
             self.move_to_end = self._pypy_move_to_end
-        elif _PY_VERSION[:2] <= (3,2):
+        elif _PY_VERSION[:2] <= (3, 2):
             self.move_to_end = self._py27_move_to_end
         else:
             self.move_to_end = super(LruDict, self).move_to_end
         self.cull()
 
     def get(self, key):
-        """ Basic getter that renews LRU status upon inspection
+        """Basic getter that renews LRU status upon inspection
 
         Args:
             key (str): immutable dictionary key
@@ -532,7 +612,7 @@ class LruDict(OrderedDict):
             root[1] = link
 
     def update(self, others):
-        """ Same as a regular `dict.update`, however, since pypy's `dict.update`
+        """Same as a regular `dict.update`, however, since pypy's `dict.update`
         doesn't go through `dict.__setitem__`, this is used to ensure it does
 
         Args:
@@ -540,16 +620,16 @@ class LruDict(OrderedDict):
         """
 
         if type(others) == dict:
-            for k,v in others.items():
-                self.__setitem__(k,v)
+            for k, v in others.items():
+                self.__setitem__(k, v)
         elif type(others) in [list, tuple]:
-            for k,v in others:
-                self.__setitem__(k,v)
+            for k, v in others:
+                self.__setitem__(k, v)
         else:
             raise ValueError('Iteratable/dict must be in key, value pairs')
 
     def cull(self):
-        """ Main utility function for pruning the LruDict
+        """Main utility function for pruning the LruDict
 
         If the length of the LruDict is more than `max_cache`, it removes the LRU item
         """
@@ -572,20 +652,23 @@ class LruDict(OrderedDict):
         OrderedDict.__setitem__(self, key, value)
         self.cull()
 
+
 # The BAM format uses byte encoding to compress alignment data. One such
 # compression is how operations are stored: they are stored and an
 # array of integers. These integers are mapped to their respective
 # operation identifier. Below is the mapping utility.
-_CIGAR_OPS = {'M': ('BAM_CMATCH', 0),
-              'I': ('BAM_CINS', 1),
-              'D': ('BAM_CDEL', 2),
-              'N': ('BAM_CREF_SKIP', 3),
-              'S': ('BAM_CSOFT_CLIP', 4),
-              'H': ('BAM_CHARD_CLIP', 5),
-              'P': ('BAM_CPAD', 6),
-              '=': ('BAM_CEQUAL', 7),
-              'X': ('BAM_CDIFF', 8),
-              'B': ('BAM_CBACK', 9)}
+_CIGAR_OPS = {
+    'M': ('BAM_CMATCH', 0),
+    'I': ('BAM_CINS', 1),
+    'D': ('BAM_CDEL', 2),
+    'N': ('BAM_CREF_SKIP', 3),
+    'S': ('BAM_CSOFT_CLIP', 4),
+    'H': ('BAM_CHARD_CLIP', 5),
+    'P': ('BAM_CPAD', 6),
+    '=': ('BAM_CEQUAL', 7),
+    'X': ('BAM_CDIFF', 8),
+    'B': ('BAM_CBACK', 9),
+}
 
 
 def parse_cigar(cigar_str):
@@ -611,13 +694,15 @@ def parse_cigar(cigar_str):
         n_ops = int(op_dict['n_op'])
         op = _CIGAR_OPS.get(op_dict['op'], -1)
         if op == -1:
-            raise ValueError('Invalid CIGAR operation ({}).'.format(op_dict['op']))
+            raise ValueError(
+                'Invalid CIGAR operation ({}).'.format(op_dict['op'])
+            )
         cigar_array.append((op, n_ops))
     return cigar_array
 
 
 def check_cigar_arg(cigar):
-    """ Checks to make sure CIGAR arugment is valid.
+    """Checks to make sure CIGAR arugment is valid.
 
     Args:
         argument (str or :py:obj:`list`): CIGAR string (pre-formatted or raw)
@@ -633,7 +718,9 @@ def check_cigar_arg(cigar):
     elif type(cigar) == list:
         pass
     else:
-        raise ValueError('CIGAR must be string or list of tuples of cigar operations (by ID) and number of operations')
+        raise ValueError(
+            'CIGAR must be string or list of tuples of cigar operations (by ID) and number of operations'
+        )
     return cigar
 
 
@@ -669,7 +756,7 @@ def cigar_changes(seq, cigar):
     for op, n_ops in cigar:
         op_id = op[1]
         if op_id in {0, 7, 8}:  # matches (uses both sequence match & mismatch)
-            cigar_formatted_ref += seq[last_cigar_pos:last_cigar_pos + n_ops]
+            cigar_formatted_ref += seq[last_cigar_pos : last_cigar_pos + n_ops]
             last_cigar_pos += n_ops
         elif op_id in {1, 4}:  # insertion or clips
             last_cigar_pos += n_ops
@@ -710,11 +797,13 @@ def md_changes(seq, md_tag):
         raise ValueError('No MD tag found or given for sequence')
     ref_seq = ''
     last_md_pos = 0
-    for mo in re.finditer(r'(?P<matches>\d+)|(?P<del>\^\w+?(?=\d))|(?P<sub>\w)', md_tag):
+    for mo in re.finditer(
+        r'(?P<matches>\d+)|(?P<del>\^\w+?(?=\d))|(?P<sub>\w)', md_tag
+    ):
         mo_group_dict = mo.groupdict()
         if mo_group_dict['matches'] is not None:
             matches = int(mo_group_dict['matches'])
-            ref_seq += seq[last_md_pos:last_md_pos + matches]
+            ref_seq += seq[last_md_pos : last_md_pos + matches]
             last_md_pos += matches
         elif mo_group_dict['del'] is not None:
             deletion = mo_group_dict['del']
@@ -777,7 +866,14 @@ def ref_gen(seq, cigar_string, md_tag):
     return md_changes(cigar_changes(seq, cigar_string), md_tag)
 
 
-def cigar_alignment(seq=None, cigar=None, start_pos = 0, qualities=None, base_qual_thresh=0, query=False):
+def cigar_alignment(
+    seq=None,
+    cigar=None,
+    start_pos=0,
+    qualities=None,
+    base_qual_thresh=0,
+    query=False,
+):
     """Use the CIGAR to filter out all unaligned data bases
 
     Any clipping results in the removal of those bases. If an insertion is seen in
@@ -791,7 +887,8 @@ def cigar_alignment(seq=None, cigar=None, start_pos = 0, qualities=None, base_qu
         qualities (:py:obj:`array.array`): base quality array from read
 
     Yields:
-        (:py:obj:`tuple` of :py:obj:`str` and :py:obj:`int`): nucleotide base and index position of that base relative to reference
+        (:py:obj:`tuple` of :py:obj:`str` and :py:obj:`int`): nucleotide base and index
+        position of that base relative to reference
 
     Example:
         >>> seq = 'AGTGATGGGAGGATGTCTCGTCTGTGAGTTACAGCA'
@@ -804,18 +901,21 @@ def cigar_alignment(seq=None, cigar=None, start_pos = 0, qualities=None, base_qu
     """
 
     cigar = check_cigar_arg(cigar)
-    cigar_aligned = ''
-    algn_seg = {}
     last_cigar_pos = 0
     for op, n_ops in cigar:
         op_id = op if type(op) is int else op[1]
         if op_id == 5:  # BAM_CHARD_CLIP: skip hard clip CIGAR ops
             pass
-        elif op_id in {1, 4}:  # BAM_CINS or BAM_CSOFT_CLIP: remove from sequence
+        elif op_id in {
+            1,
+            4,
+        }:  # BAM_CINS or BAM_CSOFT_CLIP: remove from sequence
             if query and op_id == 1:
-                seg_seq = seq[last_cigar_pos:last_cigar_pos + n_ops]
+                seg_seq = seq[last_cigar_pos : last_cigar_pos + n_ops]
                 if qualities is not None:
-                    seg_qual = qualities[last_cigar_pos:last_cigar_pos + n_ops]
+                    seg_qual = qualities[
+                        last_cigar_pos : last_cigar_pos + n_ops
+                    ]
                 for index, base in enumerate(seg_seq):
                     if qualities is not None:
                         if seg_qual[index] >= base_qual_thresh:
@@ -827,10 +927,14 @@ def cigar_alignment(seq=None, cigar=None, start_pos = 0, qualities=None, base_qu
             start_pos += n_ops
         elif op_id == 2:  # BAM_CDEL: pad for deletions
             start_pos += n_ops
-        elif op_id in {0, 7, 8}:  # matches (uses both sequence match & mismatch)
-            seg_seq = seq[last_cigar_pos:last_cigar_pos + n_ops]
+        elif op_id in {
+            0,
+            7,
+            8,
+        }:  # matches (uses both sequence match & mismatch)
+            seg_seq = seq[last_cigar_pos : last_cigar_pos + n_ops]
             if qualities is not None:
-                seg_qual = qualities[last_cigar_pos:last_cigar_pos + n_ops]
+                seg_qual = qualities[last_cigar_pos : last_cigar_pos + n_ops]
             for index, base in enumerate(seg_seq):
                 if qualities is not None:
                     if seg_qual[index] >= base_qual_thresh:
