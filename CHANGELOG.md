@@ -75,6 +75,10 @@ only the Python standard library and runs on CPython 2.7 and 3.6 or later and on
 - `count_coverage`, `mate()`, and `head()` (which moved the file position).
 - `BamWriter`: header from `copy_header` or from text and reference lists, `x` mode on
   Python 2, file objects, `pathlib` paths, append mode, and exact block lengths.
+- A `BamWriter` (or `AlignmentFile(..., 'wb')`) opened without a header wrote no header
+  at all, leaving a file nothing could read (issue #42). It now writes an empty header,
+  and refuses a read whose reference is not in the header with a `ValueError` that says
+  how to pass one (`copy_header=` the input file, for example).
 - BGZF: blocks over the size limit, empty blocks in the middle of a file (reading
   stopped there without error), `readline()`, and clear errors for truncated blocks.
 - BAM files with a header but no reads, or uncompressed blocks, were rejected.

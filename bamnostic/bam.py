@@ -1716,6 +1716,13 @@ def _cross_check_header_refs(
 
 class BamWriter(bgzf.BgzfWriter):
 
+    # Number of references in the header written by this writer (None when appending
+    # to an existing file, whose header is not read back).
+    _reference_count = None
+    # True while no header has been written: one is written before the first record
+    # (or on close), so that write_header() can still be called after opening.
+    _header_pending = False
+
     def __init__(
         self,
         filepath_or_object,
@@ -1863,6 +1870,9 @@ class BamWriter(bgzf.BgzfWriter):
             )
             header_text = _check_header_text(header_text)
         else:
+            # No header information: write an empty header (no references) before
+            # the first record, unless write_header() is called again with one.
+            self._header_pending = True
             return
         self._write_bam_header(header_text, references)
 
@@ -1873,6 +1883,8 @@ class BamWriter(bgzf.BgzfWriter):
             header_text (str | bytes): plain-text SAM header
             references (:py:obj:`list` of :py:obj:`tuple`): ``(name, length)`` pairs
         """
+        self._header_pending = False
+        self._reference_count = len(references)
         if isinstance(header_text, bytes):
             header_bytes = header_text
         else:
@@ -1902,12 +1914,49 @@ class BamWriter(bgzf.BgzfWriter):
         if hasattr(data, '_raw_stream'):
             data = data._raw_stream
         data = bgzf._as_bytes(data)
+        if self._header_pending:
+            self._write_bam_header('', [])
+        self._check_references(data)
         if (
             len(data) + len(self._buffer) > bgzf._BGZF_MAX_DATA_SIZE
             and len(self._buffer) != 0
         ):
             self.flush()
         super(BamWriter, self).write(data)
+
+    def _check_references(self, record):
+        """Refuse a record whose reference or mate reference is not in the header.
+
+        Such a file could not be read by htslib, samtools or bamnostic, so the error is
+        raised here rather than leaving a broken file behind.
+
+        Raises:
+            ValueError: if the record refers to a reference the header does not define
+        """
+        if self._reference_count is None or len(record) < 36:
+            return
+        reference_id = struct.unpack('<i', record[4:8])[0]
+        mate_reference_id = struct.unpack('<i', record[24:28])[0]
+        for value in (reference_id, mate_reference_id):
+            if not -1 <= value < self._reference_count:
+                name_length = bytearray(record[12:13])[0]
+                read_name = record[36 : 36 + name_length - 1].decode(
+                    'ascii', 'replace'
+                )
+                raise ValueError(
+                    'Read {} refers to reference {}, but the header defines {} '
+                    'reference(s). Give the writer a header, for example '
+                    'copy_header=<the input file>, or header=, reference_names= and '
+                    'reference_lengths='.format(
+                        read_name, value, self._reference_count
+                    )
+                )
+
+    def close(self):
+        """Write any pending header and the BGZF end-of-file marker, then close."""
+        if self._header_pending:
+            self._write_bam_header('', [])
+        bgzf.BgzfWriter.close(self)
 
 
 _BAM_MAGIC = b'BAM\x01'

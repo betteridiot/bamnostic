@@ -200,3 +200,55 @@ def test_writer_header_from_reference_lists_and_file_object():
     )
     writer.flush()
     assert len(buffer.getvalue()) > 28
+
+
+def test_writer_without_header(work_dir):
+    """Issue #42: a writer opened without a header used to write no header at all."""
+    from bamnostic.bam import BamWriter
+    from bamnostic.records import encode_record
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        reads = list(bs.AlignmentFile(bs.example_bam, 'rb').head(3))
+    placed = os.path.join(work_dir, 'placed.bam')
+    writer = BamWriter(placed)
+    with pytest.raises(ValueError, match='header defines 0 reference'):
+        writer.write(reads[0])
+    writer.close()
+
+    unplaced = os.path.join(work_dir, 'unplaced.bam')
+    writer = BamWriter(unplaced)
+    for number in range(3):
+        writer.write(
+            encode_record(
+                b'raw' + str(number).encode('ascii'),
+                4,
+                -1,
+                -1,
+                0,
+                [],
+                -1,
+                -1,
+                0,
+                'ACGT',
+            )
+        )
+    writer.close()
+    assert [
+        read.read_name
+        for read in bs.AlignmentFile(unplaced, 'rb', check_sq=False)
+    ] == ['raw0', 'raw1', 'raw2']
+
+    late = os.path.join(work_dir, 'late.bam')
+    writer = BamWriter(late)
+    writer.write_header(copy_header=bs.example_bam)
+    for read in reads:
+        writer.write(read)
+    writer.close()
+    assert [str(read) for read in bs.AlignmentFile(late, 'rb')] == [
+        str(read) for read in reads
+    ]
+
+    empty = os.path.join(work_dir, 'empty.bam')
+    BamWriter(empty).close()
+    assert list(bs.AlignmentFile(empty, 'rb', check_sq=False)) == []
