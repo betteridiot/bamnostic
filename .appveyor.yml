@@ -6,12 +6,23 @@ skip_commits:
   message: /.*(docs|versioning).*/
 
 environment:
+  global:
+    # pip's own notices (a newer pip exists; Python 2.7 is past its end of life) are not failures
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    PIP_NO_PYTHON_VERSION_WARNING: "1"
   matrix:
     - PYTHON_ARCH: "32"
     - PYTHON_ARCH: "64"
 
 test_script:
   - ps: |
+        # Run a command through cmd so that its stderr is ordinary output (PowerShell would
+        # report it as a NativeCommandError), and stop if the command fails.
+        function Invoke-Checked([string]$commandLine) {
+            cmd /c "$commandLine 2>&1"
+            if ($LASTEXITCODE -ne 0) { throw "Failed with exit code ${LASTEXITCODE}: $commandLine" }
+        }
+
         # Discover installed Python versions in C:\
         $pythonDirs = Get-ChildItem -Path "C:\" -Directory | 
                        Where-Object { $_.Name -match '^Python\d+(-x64)?$' }
@@ -45,12 +56,11 @@ test_script:
             if (Test-Path $pythonPath) {
                 Write-Host "`n=== Testing Python $ver ($($env:PYTHON_ARCH)-bit) ==="
                 $env:PATH = "$pythonPath;$pythonPath\Scripts;$env:PATH"
-                python --version
-                pip install --upgrade pip
-                pip install .[test]
+                Invoke-Checked "python --version"
+                # "python -m pip": on Windows a running pip.exe cannot replace itself
+                Invoke-Checked "python -m pip install --upgrade pip"
+                Invoke-Checked "python -m pip install .[test]"
                 # pytest reads its settings from pyproject.toml (or setup.cfg for pytest 4.6)
-                python -m pytest
-                if ($LASTEXITCODE -ne 0) { throw "Tests failed on Python $ver" }
+                Invoke-Checked "python -m pytest"
             }
         }
-
