@@ -903,7 +903,7 @@ def cigar_alignment(
     cigar = check_cigar_arg(cigar)
     last_cigar_pos = 0
     for op, n_ops in cigar:
-        op_id = op if type(op) is int else op[1]
+        op_id = op[1] if isinstance(op, tuple) else op
         if op_id == 5:  # BAM_CHARD_CLIP: skip hard clip CIGAR ops
             pass
         elif op_id in {

@@ -6,6 +6,7 @@ include CONTRIBUTING*
 include CODE_OF_CONDUCT*
 include requirements.txt
 include setup.cfg
+include conftest.py
 include bamnostic/version
 include bamnostic/py.typed
 recursive-include bamnostic *.pyi

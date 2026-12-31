@@ -252,3 +252,46 @@ def test_writer_without_header(work_dir):
     empty = os.path.join(work_dir, 'empty.bam')
     BamWriter(empty).close()
     assert list(bs.AlignmentFile(empty, 'rb', check_sq=False)) == []
+
+
+class _NotPlainInt(int):
+    """Stands in for Python 2's `long`: an integer whose type is not `int`.
+
+    Windows Python 2 (32- or 64-bit) has a 32-bit C long, so every 64-bit virtual offset
+    it unpacks is a `long`. Code that tests `type(x) == int` then misbehaves there only.
+    """
+
+
+def test_index_values_that_are_not_plain_ints(monkeypatch):
+    """Regression: a one-window linear index failed on Windows Python 2 (AppVeyor)."""
+    from bamnostic import bai
+
+    original = bai.unpack
+
+    def as_windows_python2(value):
+        if isinstance(value, int) and not isinstance(value, bool):
+            return _NotPlainInt(value)
+        return value
+
+    def unpack_like_windows_python2(fmt, _io, is_array=False):
+        out = original(fmt, _io, is_array)
+        if isinstance(out, tuple):
+            return tuple(as_windows_python2(value) for value in out)
+        return as_windows_python2(out)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        expected = [
+            read.read_name
+            for read in bs.AlignmentFile(bs.example_bam, 'rb').fetch(
+                'chr1', 100, 200
+            )
+        ]
+        monkeypatch.setattr(bai, 'unpack', unpack_like_windows_python2)
+        handle = bs.AlignmentFile(
+            bs.example_bam, 'rb', index_filename=bs.example_bam + '.bai'
+        )
+        assert [
+            read.read_name for read in handle.fetch('chr1', 100, 200)
+        ] == expected
+        assert handle.count('chr2', 0, 1000) > 0
