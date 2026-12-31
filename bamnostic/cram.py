@@ -99,8 +99,9 @@ def read_itf8(buffer, position=0):
         (127, 1)
         >>> read_itf8(b'\\x80\\x80')
         (128, 2)
-        >>> read_itf8(b'\\xff\\xff\\xff\\xff\\x0f')
-        (-1, 5)
+        >>> value, end = read_itf8(b'\\xff\\xff\\xff\\xff\\x0f')
+        >>> print(value, end)
+        -1 5
     """
     data = bytearray(buffer[position : position + 5])
     if not data:
@@ -202,8 +203,9 @@ def read_ltf8(buffer, position=0):
     Examples:
         >>> read_ltf8(b'\\x05')
         (5, 1)
-        >>> read_ltf8(write_ltf8(2 ** 40))
-        (1099511627776, 6)
+        >>> value, end = read_ltf8(write_ltf8(2 ** 40))
+        >>> print(value, end)
+        1099511627776 6
     """
     data = bytearray(buffer[position : position + 9])
     if not data:

@@ -288,8 +288,9 @@ class Bai(object):
         Returns:
             intervals (list): list of virtual offsets for `n_int` number of linear intervals
         """
-        intervals = unpack('<{}Q'.format(n_int), self._io)
-        return intervals if type(intervals) != int else [intervals]
+        # Always unpack as an array: with one interval, unpack would return a bare number,
+        # which on Windows Python 2 (32-bit C long) is a `long`, not an `int`.
+        return list(unpack('<{}Q'.format(n_int), self._io, is_array=True))
 
     def get_bins(self, n_bins, ref_id=None, idx=False):
         """Simple function that iteratively unpacks the data of a number (`n_bin`)

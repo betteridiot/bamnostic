@@ -4,6 +4,14 @@ All notable changes to bamnostic are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/).
 
+## [2.0.2] - 2026-12-30
+
+### Fixed
+
+- On Windows with Python 2, queries on a reference whose BAI linear index has a single
+  entry failed with `TypeError: object of type 'long' has no len()`. Windows Python 2
+  returns 64-bit index values as `long`, which a type check for `int` missed.
+
 ## [2.0.1] - 2026-12-30
 
 ### Fixed
@@ -95,5 +103,6 @@ only the Python standard library and runs on CPython 2.7 and 3.6 or later and on
 
 - Classifiers for Python versions that are not supported or tested (3.0 to 3.5).
 
+[2.0.2]: https://github.com/betteridiot/bamnostic/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/betteridiot/bamnostic/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/betteridiot/bamnostic/compare/v1.3.0...v2.0.0
